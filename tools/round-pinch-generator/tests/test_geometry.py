@@ -218,6 +218,48 @@ class RoundPinchTests(unittest.TestCase):
                     np.ptp(feet), min(WAIST, np.ptp(outline[:, 0])) - 0.01
                 )
 
+    def test_span_under_the_waist_is_uncut_and_reopens(self):
+        # Two settings the nightly sweep found (RIL-194): scale, hourglass
+        # and taper leave the middle narrower than WAIST, so there is no
+        # room for a hollow. The pinch is built uncut, and its design
+        # document, which carries the incuts as zero, builds it again.
+        for values in (
+            dict(
+                width=31, depth=45, rounding=19.5, thumb_incut=5,
+                finger_incut=9.5, offset=30, top_rise=17, size=61, height=137,
+                end_rounding=31, arch=85, hourglass=52, taper=15, bend=12.5,
+                screws=False, bolt_mount=False,
+            ),
+            dict(
+                width=58, depth=35, rounding=9.5, thumb_incut=2.0,
+                finger_incut=4.5, offset=26, top_rise=1.0, size=52, height=95,
+                end_rounding=31, arch=28, hourglass=53, taper=52, bend=11.5,
+                screw_count=2, seat_depth=14.5, shank_diameter=4.7,
+                head_diameter=6.1, bolt_diameter=9.5, bolt_head_diameter=20.0,
+                screws=True, bolt_mount=False, auto_screw_count=True,
+                auto_seat=True,
+            ),
+        ):
+            with self.subTest(width=values["width"]):
+                model = build(parse_parameters(values), "export")
+                p = model.parameters
+                self.assertEqual((p.thumb_incut, p.finger_incut), (0, 0))
+                self.assertEqual(model.adjusted["thumb_incut"], 0)
+                self.assertEqual(model.adjusted["finger_incut"], 0)
+                self.assertTrue(model.mesh.is_watertight)
+                feet = model.profile[model.profile[:, 1] < 1e-9, 0]
+                self.assertAlmostEqual(
+                    np.ptp(feet), np.ptp(model.profile[:, 0]), delta=0.01
+                )
+                again = build(
+                    parse_parameters(design_document(p)["parameters"]), "export"
+                )
+                self.assertEqual(again.parameters, p)
+                self.assertEqual(again.adjusted, {})
+                np.testing.assert_allclose(
+                    again.mesh.extents, model.mesh.extents, atol=1e-6
+                )
+
     def test_offset_lowers_the_thumb_side(self):
         outline = centre(replace(PLAIN, offset=40))
         self.assertAlmostEqual(
