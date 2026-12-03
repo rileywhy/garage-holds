@@ -235,7 +235,11 @@ def fit(requested):
     # The hourglass and taper narrow the middle, hollows and all.
     narrow = float(narrowing(p, 0.0)[0])
     span = 2 * f["half"]
-    room = span - min(WAIST, narrow * span) / narrow
+    # What the hollows may take between them: nothing when the narrowed
+    # span is already under WAIST. Never below zero, so the scaling beneath
+    # has a share to divide and cannot turn an incut negative (RIL-194:
+    # span - narrow * span / narrow came out a rounding error under zero).
+    room = max(0.0, span - WAIST / narrow)
     steepest = [2 / math.pi * lip * math.tan(HOLLOW_SLOPE) for lip in f["lips"]]
     cuts = [
         min(cut * scale, limit)
