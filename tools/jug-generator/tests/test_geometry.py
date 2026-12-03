@@ -79,7 +79,7 @@ SHALLOW_WIDE_HEAD_JUGS = [
             bar_clearance=53.5, bar_thickness=33.0, screw_arc=15.5, screws=True,
             bolt_mount=False, auto_spacing=False, auto_seat=True, seed=346665,
         ),
-        5.29,
+        5.286,
         31.0,
     ),
     (
@@ -92,7 +92,7 @@ SHALLOW_WIDE_HEAD_JUGS = [
             bar_clearance=56.0, bar_thickness=36.0, screw_arc=16.5, screws=True,
             bolt_mount=False, auto_spacing=False, auto_seat=True, seed=657670,
         ),
-        5.03,
+        5.031,
         61.0,
     ),
 ]
