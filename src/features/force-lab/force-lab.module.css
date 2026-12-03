@@ -8,10 +8,15 @@
 .controls select {
   max-width: 100%;
 }
+/* Four tabs where the other labs have three: at the shared 14px padding they
+   are 285px in the 270px desktop strip. Wrapping stays as the fallback. */
+.controls :global(.lab-tabs) {
+  flex-wrap: wrap;
+}
+.controls :global(.lab-tabs) button {
+  padding-inline: 10px;
+}
 @media (max-width: 900px) {
-  .controls :global(.lab-tabs) {
-    flex-wrap: wrap;
-  }
   .controls button {
     max-width: 100%;
     white-space: normal;
