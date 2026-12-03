@@ -652,6 +652,12 @@ def _build(
             if p.auto_seat or jug
             else np.arange(seat, min(seat, requested_seat) - 1e-9, -0.5)
         )
+        if not len(seats):
+            # A shallow jug with a wide head: the recess tops out
+            # (seat_limit) below this floor, so the floor has no seat to
+            # try. That is no room here, like any other; the next, lower
+            # floor may still fit (RIL-196).
+            raise _NoRoomForScrews()
         arc_passes = (True, False) if jug else (False,)
         selected_room = None
         rooms: dict[float, list] = {}

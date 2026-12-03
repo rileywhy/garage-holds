@@ -62,6 +62,41 @@ PINHOLE_JUGS = [
     ),
 ]
 
+# Shallow jugs with a wide screw head (RIL-196, nightly seeds 45880067136
+# and 46527415652). The head recess tops out below the 8 mm seat floor
+# (6.8 and 6.0 mm), so that floor has no seat to try; with a manual span
+# the fit then indexed the empty seat list and the build died with an
+# IndexError, in preview and export alike. Each is listed with the seat
+# and the span it is fitted to.
+SHALLOW_WIDE_HEAD_JUGS = [
+    (
+        dict(
+            size=81, grip_quality=50, edge_depth=21.5, arc_rise=2.5, lip_radius=8.5,
+            width=353, body_height=249, body_rounding=19.0, end_rounding=51.0,
+            bow=-30.5, taper=-50, character=1.4, screw_count=2, screw_spacing=319,
+            shank_diameter=3.3, head_diameter=18.5, seat_depth=21.0,
+            bolt_diameter=13.7, bolt_head_diameter=20.0, end_wrap=172, bar_span=145,
+            bar_clearance=53.5, bar_thickness=33.0, screw_arc=15.5, screws=True,
+            bolt_mount=False, auto_spacing=False, auto_seat=True, seed=346665,
+        ),
+        5.286,
+        31.0,
+    ),
+    (
+        dict(
+            size=79, grip_quality=165, edge_depth=17.5, arc_rise=3.0, lip_radius=4.0,
+            width=239, body_height=281, body_rounding=5.5, end_rounding=25.0,
+            bow=5.0, taper=-26, character=0.4, screw_count=3, screw_spacing=338,
+            shank_diameter=8.0, head_diameter=15.9, seat_depth=96.0,
+            bolt_diameter=10.6, bolt_head_diameter=26.0, end_wrap=93, bar_span=132,
+            bar_clearance=56.0, bar_thickness=36.0, screw_arc=16.5, screws=True,
+            bolt_mount=False, auto_spacing=False, auto_seat=True, seed=657670,
+        ),
+        5.031,
+        61.0,
+    ),
+]
+
 
 def random_settings(rng, controls):
     """One setting per control, on its step, anywhere in its range."""
@@ -126,6 +161,43 @@ class GeometryTests(unittest.TestCase):
                 model = build(Parameters(**values), "export")
                 self.assertTrue(model.mesh.is_watertight)
                 self.assertGreater(model.mesh.volume, 0)
+
+    def test_shallow_jugs_with_wide_heads_fit_on_the_lower_seat_floor(self):
+        for values, seat, span in SHALLOW_WIDE_HEAD_JUGS:
+            for quality in ("preview", "export"):
+                with self.subTest(seed=values["seed"], quality=quality):
+                    model = build(parse_parameters(values), quality)
+                    self.assertTrue(model.mesh.is_watertight)
+                    self.assertTrue(model.mesh.is_winding_consistent)
+                    self.assertGreater(model.mesh.volume, 0)
+                    self.assertEqual(len(model.screws), values["screw_count"])
+                    # Below the first floor, never below the least seat.
+                    self.assertAlmostEqual(model.parameters.seat_depth, seat, places=2)
+                    self.assertGreaterEqual(model.parameters.seat_depth, MIN_SEAT)
+                    self.assertEqual(model.adjusted["screw_spacing"], span)
+                    # The saved design reopens as the same hold.
+                    again = build(
+                        parse_parameters(design_document(model.parameters)["parameters"]),
+                        quality,
+                    )
+                    self.assertEqual(again.adjusted, {})
+                    self.assertEqual(again.screws, model.screws)
+                    np.testing.assert_allclose(again.mesh.vertices, model.mesh.vertices)
+        # An automatic span takes the same road and builds the same row.
+        values, seat, span = SHALLOW_WIDE_HEAD_JUGS[1]
+        model = build(parse_parameters(values | dict(auto_spacing=True)))
+        self.assertTrue(model.mesh.is_watertight)
+        self.assertAlmostEqual(model.parameters.seat_depth, seat, places=2)
+        # A head too wide to leave even the least seat is refused in words,
+        # whichever way the span is chosen.
+        for auto_spacing in (False, True):
+            with self.subTest(auto_spacing=auto_spacing):
+                with self.assertRaisesRegex(ValueError, "screw recess does not fit"):
+                    build(
+                        parse_parameters(
+                            values | dict(head_diameter=20, auto_spacing=auto_spacing)
+                        )
+                    )
 
     def test_manual_seat_survives_turning_screws_off(self):
         # Dragging the seat slider sets auto_seat off; turning the mounting
