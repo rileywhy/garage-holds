@@ -267,21 +267,20 @@ PRESETS = {
         depth=68,
         screw_count=2,
     ),
-    # A shallow, wide dish rather than a slot: closed at the back, the floor
-    # rising out to the lip as far as the slider goes, the lip rounded as
-    # far as this depth allows and the face falling away around it.
+    # A shallow, wide scoop rather than a slot: a thin body, so the open
+    # pocket is shallow, the floor rising out to the lip as far as the
+    # slider goes, the lip rounded about as far as this depth allows and
+    # the face falling away around it.
     "Slopey pocket": replace(
         BASE,
         opening_width=64,
-        opening_height=40,
-        through=False,
-        pocket_depth=24,
+        opening_height=36,
         incut=-10,
-        lip_radius=12,
+        lip_radius=14,
         crown=30,
         width=124,
         height=100,
-        depth=44,
+        depth=32,
         screw_count=2,
     ),
     "Pocket rail": replace(
