@@ -163,8 +163,15 @@ CONTROLS = [
 BASE = Parameters()
 PRESETS = {
     "Board edge": BASE,
-    "Toe-in edge": replace(
-        BASE, width=52, body_height=55, incut=55, edge_depth=25, crown=8, taper=25
+    "Horn": replace(
+        BASE,
+        shape="horn",
+        width=50,
+        body_height=86,
+        edge_depth=42,
+        incut=35,
+        screw_count=2,
+        auto_screw_count=True,
     ),
     "Neutral chip": replace(
         BASE,
@@ -242,7 +249,7 @@ def parse_parameters(values):
     if unknown:
         raise ValueError("Unknown settings: " + ", ".join(sorted(unknown)))
     data = asdict(BASE) | values
-    if data["shape"] not in ("edge", "ball", "rock", "dish", "rectangle"):
+    if data["shape"] not in ("edge", "ball", "rock", "dish", "rectangle", "horn"):
         raise ValueError("Unknown foothold shape.")
     for key in ("screws", "bolt_mount", "auto_seat", "auto_screw_count"):
         if not isinstance(data[key], bool):
@@ -277,6 +284,7 @@ def schema():
             "rock": "Rock tooth",
             "dish": "Dish",
             "rectangle": "Rectangle",
+            "horn": "Horn",
         },
         autoScrewCount=True,
         controls=[
@@ -285,11 +293,13 @@ def schema():
                 shapes=(
                     ["edge"]
                     if c["key"] in ("end_rounding", "taper", "crown")
-                    else ["edge", "rock"]
+                    else ["edge", "rock", "horn"]
                     if c["key"] in ("incut", "character")
                     else ["edge", "rock", "rectangle"]
-                    if c["key"] in ("lip_radius", "body_height")
-                    else ["edge", "ball", "rock", "dish", "rectangle"]
+                    if c["key"] == "lip_radius"
+                    else ["edge", "rock", "rectangle", "horn"]
+                    if c["key"] == "body_height"
+                    else ["edge", "ball", "rock", "dish", "rectangle", "horn"]
                 ),
             )
             for c in CONTROLS

@@ -75,6 +75,7 @@ const FOOT_SHAPES: Record<string, string> = {
   ball: "Ball",
   rock: "Rock tooth",
   dish: "Dish",
+  horn: "Horn",
 };
 
 // A name made from the settings that say most about the shape, so saving
