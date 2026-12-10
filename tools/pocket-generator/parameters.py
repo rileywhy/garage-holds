@@ -15,6 +15,10 @@ class Parameters:
     pocket_depth: float = 46
     incut: float = 14
     lip_radius: float = 12
+    # Where the pocket sits on the face: turned about the wall's normal,
+    # and moved up or down the hold.
+    pocket_angle: float = 0
+    pocket_offset: float = 0
     through: bool = True
     # The body, before overall scale.
     size: float = 100
@@ -104,6 +108,26 @@ CONTROLS = [
         0.5,
         "mm",
         "Rounds the mouth where your fingers rest. A bigger radius is kinder on the skin and needs more body around the opening.",
+    ),
+    control(
+        "pocket_angle",
+        "Pocket angle",
+        "Grip",
+        -60,
+        60,
+        1,
+        "°",
+        "Turns the pocket on the face. Zero is level; positive tips its right end up, for a slanted or diagonal pocket.",
+    ),
+    control(
+        "pocket_offset",
+        "Pocket position",
+        "Grip",
+        -20,
+        20,
+        1,
+        "mm",
+        "Moves the pocket up (positive) or down the hold from the middle. The body grows to keep face around it.",
     ),
     control(
         "size",
@@ -267,16 +291,20 @@ PRESETS = {
         depth=68,
         screw_count=2,
     ),
+    # A shallow, wide scoop rather than a slot: a thin body, so the open
+    # pocket is shallow, the floor rising out to the lip as far as the
+    # slider goes, the lip rounded about as far as this depth allows and
+    # the face falling away around it.
     "Slopey pocket": replace(
         BASE,
-        opening_height=30,
-        pocket_depth=34,
-        incut=-6,
-        lip_radius=10,
-        crown=25,
-        width=100,
-        height=100,
-        depth=44,
+        opening_width=64,
+        opening_height=36,
+        incut=-10,
+        lip_radius=14,
+        crown=30,
+        width=130,
+        height=106,
+        depth=32,
         screw_count=2,
     ),
     "Pocket rail": replace(

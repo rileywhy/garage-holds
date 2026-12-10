@@ -149,6 +149,8 @@
       "pocket_depth": 46,
       "incut": 14,
       "lip_radius": 12,
+      "pocket_angle": 0,
+      "pocket_offset": 0,
       "through": true,
       "size": 100,
       "width": 104,

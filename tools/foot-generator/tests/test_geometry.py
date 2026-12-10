@@ -264,6 +264,35 @@ class FootTests(unittest.TestCase):
         self.assertEqual(model.holes[0].seat, 5)
         self.assertEqual(model.parameters.seat_depth, 5)
 
+    def test_horn_stands_off_the_wall_with_its_screws_on_the_pad(self):
+        # The horn's knob stands its toe depth off the wall, and every screw
+        # head sits on the pad, clear of the horn's shadow, so no recess
+        # bores down through the horn, wherever the knob curls or leans.
+        from geometry import horn_parts
+
+        from tools.hold_mounting import _inside
+
+        base = PRESETS["Horn"]
+        for p in (base, replace(base, incut=-50), replace(base, character=1, seed=3)):
+            with self.subTest(values=asdict(p)):
+                model = build(p)
+                b = model.parameters
+                self.assertEqual(len(model.holes), b.screw_count)
+                self.assertGreaterEqual(
+                    model.mesh.extents[2], b.edge_depth * b.size / 100 - 0.5
+                )
+                _, horn, _ = horn_parts(b, "preview")
+                shadow = horn.project().to_polygons()
+                turn = np.linspace(0, 2 * np.pi, 24, endpoint=False)
+                for hole in model.holes:
+                    rim = np.column_stack(
+                        (
+                            hole.x + np.cos(turn) * hole.head / 2,
+                            hole.y + np.sin(turn) * hole.head / 2,
+                        )
+                    )
+                    self.assertFalse(_inside(rim, shadow).any())
+
     def test_validation(self):
         for values in (
             {"size": float("nan")},

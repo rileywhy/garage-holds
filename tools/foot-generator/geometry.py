@@ -29,6 +29,79 @@ from tools.hold_mounting import (
 )
 
 
+def _ball_points(centre, radii, segments):
+    """Surface points of a sphere or an ellipsoid, for hulls."""
+    unit = manifold.Manifold.sphere(1.0, segments).to_mesh().vert_properties[:, :3]
+    return unit * np.asarray(radii, dtype=float) + np.asarray(centre, dtype=float)
+
+
+def horn_parts(p, quality):
+    """A horn foothold in two parts: a rounded oval pad on the wall that
+    takes the screws, and a horn that leaves the pad's middle on a narrow
+    neck and swells into a round knob raised above the neck, so the top of
+    the horn dips between the pad and the knob into a scoop the toe hooks
+    back into. Toe depth sets how far the knob stands off the wall, Width
+    the knob's width, Body height the pad's height, Bite / slope how far
+    the knob curls up above the neck (negative droops it), and Asymmetry
+    leans the knob to one side. Returns the pad, the horn and the pad's
+    corner radius."""
+    scale = p.size / 100
+    width, height, depth = np.array([p.width, p.body_height, p.edge_depth]) * scale
+    segments = 24 if quality == "preview" else 40
+    # The pad: thick enough everywhere to seat a screw, rounded all round.
+    pad_depth = max(11.0, 0.3 * depth)
+    corner = max(1.0, min(5.0, pad_depth - 1.0, width / 2 - 0.5, height / 2 - 0.5))
+    t = np.linspace(0, 2 * math.pi, 32, endpoint=False)
+    ring = np.column_stack(
+        (np.cos(t) * (width / 2 - corner), np.sin(t) * (height / 2 - corner))
+    )
+    sphere = _ball_points((0, 0, 0), (corner, corner, corner), 12 if quality == "preview" else 20)
+    pad = manifold.Manifold.hull_points(
+        np.vstack(
+            [sphere + (x, y, z) for x, y in ring for z in (0.0, pad_depth - corner)]
+        )
+    ).trim_by_plane((0, 0, 1), 0)
+    # The horn: root flaring out of the pad, a narrow neck, a round knob.
+    knob = 0.42 * width
+    knob_radii = np.array([knob, 0.85 * knob, 0.8 * knob])
+    neck = 0.2 * width
+    root = 0.3 * width
+    root_at = np.array([0.0, -0.12 * width, 0.5 * pad_depth])
+    knob_z = max(depth - knob_radii[2], pad_depth + 0.5 * knob_radii[2])
+    reach = knob_z - root_at[2]
+    lift = math.tan(math.radians(p.incut)) * reach * 0.6
+    lift = min(0.9 * reach, max(-0.3 * reach, lift))
+    rng = np.random.default_rng(p.seed)
+    lean = rng.choice((-1.0, 1.0)) * 0.15 * width * p.character
+    neck_at = root_at + (0.4 * lean, 0.2 * lift, 0.55 * reach)
+    knob_at = np.array([lean, root_at[1] + lift, knob_z])
+    root_points = _ball_points(root_at, (root, root, root), segments)
+    neck_points = _ball_points(neck_at, (neck, neck, neck), segments)
+    knob_points = _ball_points(knob_at, knob_radii, segments)
+    horn = manifold.Manifold.hull_points(
+        np.vstack((root_points, neck_points))
+    ) + manifold.Manifold.hull_points(np.vstack((neck_points, knob_points)))
+    return pad, horn.trim_by_plane((0, 0, 1), 0), corner
+
+
+def mounting_body(p, solid):
+    """The body the hardware is fitted to. A horn's screws stay on its pad,
+    clear of the horn's shadow, so no recess bores down through the horn."""
+    if p.shape != "horn":
+        return solid
+    _, horn, _ = horn_parts(p, "preview")
+    column = manifold.Manifold.extrude(horn.project(), 400).translate((0, 0, -100))
+    return solid - column
+
+
+def horn_targets(p, solid):
+    """Where a horn's screws belong: above the horn, below it, and a third
+    beside it."""
+    lo, hi = np.array(solid.bounding_box()).reshape(2, 3)
+    targets = [(0.0, hi[1] * 0.75), (0.0, lo[1] * 0.75), (lo[0] * 0.75, 0.0)]
+    return targets[: p.screw_count]
+
+
 def shaped_body(p, quality):
     scale = p.size / 100
     width, height, depth = np.array([p.width, p.body_height, p.edge_depth]) * scale
@@ -54,6 +127,9 @@ def shaped_body(p, quality):
             .trim_by_plane((0, 0, 1), 0)
         )
         used_radius = radius
+    elif p.shape == "horn":
+        pad, horn, used_radius = horn_parts(p, quality)
+        solid = pad + horn
     elif p.shape == "rectangle":
         # A plain block: flat back, vertical sides, and every standing edge
         # and top edge rounded by the lip radius, so there is no sharp arris
@@ -258,19 +334,26 @@ def build(requested, quality="preview"):
         solid, profile, radius = body(p, "preview")
         if not p.screws:
             break
+        fit_to = mounting_body(p, solid)
         target = _seat_target(p)
         floors = seat_floors(target, auto=p.auto_seat, floor=FOOT_SEAT_FLOOR)
         lowest = floors[-1] if relaxed else floors[0]
         holes = (
             fit_bolt_and_screw(
                 p,
-                solid,
+                fit_to,
                 np.array(solid.bounding_box()).reshape(2, 3),
                 target,
                 floor=lowest,
             )
             if p.bolt_mount
-            else screw_layout(p, solid, target, floor=lowest)
+            else screw_layout(
+                p,
+                fit_to,
+                target,
+                horn_targets(p, solid) if p.shape == "horn" else None,
+                floor=lowest,
+            )
         )
         if holes:
             p = replace(p, seat_depth=holes[0].seat)

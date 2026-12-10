@@ -646,13 +646,61 @@ class PocketTests(unittest.TestCase):
                 model = build(p)
                 self.assertEqual(len(model.holes), p.screw_count)
                 left, right = sorted(model.holes[:2], key=lambda h: h.x)
-                self.assertAlmostEqual(left.x, -right.x, delta=0.5)
-                self.assertAlmostEqual(left.y, right.y, delta=0.5)
-                self.assertGreater(right.x - left.x, model.parameters.opening_width)
-                if p.screw_count == 3:
-                    self.assertLess(abs(model.holes[2].x), 0.5)
+                if right.x - left.x < 0.5 and p.screw_count == 2:
+                    # A body too narrow for a pair beside the pocket puts
+                    # them above and below it, still in mirror image.
+                    low, high = sorted(model.holes, key=lambda h: h.y)
+                    self.assertAlmostEqual(low.y, -high.y, delta=0.5)
+                    self.assertGreater(
+                        high.y - low.y, model.parameters.opening_height
+                    )
+                else:
+                    self.assertAlmostEqual(left.x, -right.x, delta=0.5)
+                    self.assertAlmostEqual(left.y, right.y, delta=0.5)
+                    self.assertGreater(
+                        right.x - left.x, model.parameters.opening_width
+                    )
+                    if p.screw_count == 3:
+                        self.assertLess(abs(model.holes[2].x), 0.5)
                 if name in PRESETS:
                     self.assertEqual(model.adjusted, {})
+
+    def test_pocket_turns_and_moves_with_its_sliders(self):
+        # Pocket angle turns the cutter about the face's centre and Pocket
+        # position moves it up or down; the screws stay clear of it.
+        p = replace(BASE, screws=False)
+        level = slot(p, 0.0, "preview").project().bounds()
+        turned = slot(replace(p, pocket_angle=90), 0.0, "preview").project().bounds()
+        # A quarter turn swaps the mouth's width and height.
+        np.testing.assert_allclose(
+            [turned[2] - turned[0], turned[3] - turned[1]],
+            [level[3] - level[1], level[2] - level[0]],
+            atol=0.5,
+        )
+        moved = slot(replace(p, pocket_offset=15), 0.0, "preview").project().bounds()
+        self.assertAlmostEqual(moved[1], level[1] + 15, delta=0.01)
+        self.assertAlmostEqual(moved[0], level[0], delta=0.01)
+        for setting in (dict(pocket_angle=40), dict(pocket_offset=-12)):
+            with self.subTest(**setting):
+                model = build(replace(BASE, **setting))
+                self.assertEqual(len(model.holes), BASE.screw_count)
+                self.assertTrue(model.mesh.is_watertight)
+                _, cut, _, _, _ = pocket(model.parameters, "preview")
+                for hole in model.holes:
+                    clear = cut.project().offset(
+                        hole.head / 2 + 1, manifold.JoinType.Round, 2.0, 16
+                    )
+                    self.assertFalse(
+                        _inside(np.array([[hole.x, hole.y]]), clear.to_polygons())[0]
+                    )
+
+    def test_small_scale_shrinks_the_opening_for_its_screws(self):
+        # At half scale the body has no room for a screw beside the default
+        # opening, even grown as far as the sliders go; the opening gives.
+        model = build(replace(BASE, size=50))
+        self.assertEqual(len(model.holes), BASE.screw_count)
+        self.assertLess(model.parameters.opening_width, BASE.opening_width)
+        self.assertTrue(model.mesh.is_watertight)
 
     def test_manual_seat_is_used_when_it_fits(self):
         model = build(

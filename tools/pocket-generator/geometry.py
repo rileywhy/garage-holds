@@ -158,14 +158,14 @@ def shell(p, count):
     rim = depth * (1 - p.crown / 100)
     rng = np.random.default_rng(p.seed)
     phase = rng.uniform(0, 2 * math.pi, 2)
-    drift = rng.uniform(-1, 1, 2) * 0.1 * p.character * np.array([width, height]) / 2
+    drift = rng.uniform(-1, 1, 2) * 0.2 * p.character * np.array([width, height]) / 2
     # A superellipse: a circle or oval at full roundness, squarer below.
     n = 2 + (1 - p.roundness / 100) * 6
     t = np.linspace(0, 2 * math.pi, count, endpoint=False)
     c, s = np.cos(t), np.sin(t)
     x = width / 2 * np.sign(c) * np.abs(c) ** (2 / n)
     y = height / 2 * np.sign(s) * np.abs(s) ** (2 / n)
-    wobble = 1 + 0.08 * p.character * (
+    wobble = 1 + 0.16 * p.character * (
         0.6 * np.sin(2 * t + phase[0]) + 0.4 * np.sin(3 * t + phase[1])
     )
     outline = np.column_stack((x * wobble, y * wobble))
@@ -341,9 +341,11 @@ def slot(p, depth, quality):
     above = np.column_stack((outline, np.full(len(outline), depth + 25)))
     prism = manifold.Manifold.hull_points(np.vstack((mouth, above)))
     if p.through:
-        return manifold.Manifold.hull_points(
-            np.vstack((mouth, open_chamber(p, depth, q)))
-        ) + prism
+        return placed(
+            p,
+            manifold.Manifold.hull_points(np.vstack((mouth, open_chamber(p, depth, q))))
+            + prism,
+        )
     # A throat before the bowl: the chamber starts THROAT of the depth in,
     # so the lower lip keeps real thickness instead of thinning to a wedge.
     throat = THROAT * p.pocket_depth
@@ -364,7 +366,19 @@ def slot(p, depth, quality):
                 (np.full(len(ring), x), centre_y + ring[:, 0], centre_z + ring[:, 1])
             )
         )
-    return manifold.Manifold.hull_points(np.vstack(points)) + prism
+    return placed(p, manifold.Manifold.hull_points(np.vstack(points)) + prism)
+
+
+def placed(p, cut):
+    """The cutter turned by the pocket angle about the wall's normal through
+    the middle of the hold, then moved up or down by the pocket position.
+    Every later step reads the cutter itself (the mouth, the lip, the fit,
+    the screws' clearance), so they all follow it."""
+    if p.pocket_angle:
+        cut = cut.rotate((0, 0, p.pocket_angle))
+    if p.pocket_offset:
+        cut = cut.translate((0, p.pocket_offset, 0))
+    return cut
 
 
 def surface_height(solid, xy, fallback):
@@ -965,6 +979,76 @@ class Model:
         )
 
 
+def pocket_frame(p, points):
+    """Points on the face in the pocket's own frame: along its width first,
+    then across it, from its centre."""
+    points = np.asarray(points, dtype=float).reshape(-1, 2) - (0.0, p.pocket_offset)
+    a = math.radians(p.pocket_angle)
+    c, s = math.cos(a), math.sin(a)
+    return points @ np.array([[c, -s], [s, c]])
+
+
+def screw_targets(p, proxy, layout):
+    """Where each screw aims. Beside: either side of the pocket along its
+    width, a third below it, or above it when the pocket sits low (the
+    shared layout, as is, for a level pocket in the middle). Across: above
+    and below the pocket, a third beside the lower one. Turned with the
+    pocket."""
+    if layout == "beside" and not (p.pocket_angle or p.pocket_offset):
+        return None
+    lo, hi = np.array(proxy.bounding_box()).reshape(2, 3)[:, :2]
+    half = (hi - lo) / 2
+    if layout == "beside":
+        # The third goes on the side of the pocket with more body: below,
+        # unless the pocket has moved down.
+        third = 0.55 * half[1] if p.pocket_offset < 0 else -0.55 * half[1]
+        frame = [(-0.65 * half[0], 0.0), (0.65 * half[0], 0.0), (0.0, third)]
+    else:
+        frame = [(0.0, 0.65 * half[1]), (0.0, -0.65 * half[1])]
+        if p.screw_count == 3:
+            frame = [
+                (0.0, 0.65 * half[1]),
+                (-0.4 * half[0], -0.65 * half[1]),
+                (0.4 * half[0], -0.65 * half[1]),
+            ]
+    if p.screw_count == 1:
+        frame = [(0.0, 0.0)] if layout == "beside" else frame[:1]
+    a = math.radians(p.pocket_angle)
+    c, s = math.cos(a), math.sin(a)
+    turned = np.asarray(frame[: p.screw_count]) @ np.array([[c, s], [-s, c]])
+    return [tuple(map(float, point)) for point in turned]
+
+
+def crowded_screws(p, holes, layout):
+    """Whether a layout only fitted by crowding the screws: beside, a pair
+    closer than the opening is wide, or a third off the middle line; across,
+    a pair that is not one above and one below the pocket."""
+    if len(holes) < 2:
+        return False
+    at = pocket_frame(p, [(h.x, h.y) for h in holes])
+    if layout == "beside":
+        level = not (p.pocket_angle or p.pocket_offset)
+        return bool(
+            abs(at[0, 0] - at[1, 0]) < p.opening_width
+            or (len(holes) == 3 and abs(at[2, 0]) > (0.5 if level else 3.0))
+        )
+    above, below = at[:, 1] > p.opening_height / 2, at[:, 1] < -p.opening_height / 2
+    return not (above.any() and below.any() and (above | below).all())
+
+
+def smaller_opening(p):
+    """The opening 2 mm smaller on whichever side has more room above its
+    slider's minimum, or None once both sides are at their minimums."""
+    room = {
+        key: getattr(p, key) - LIMITS[key][0]
+        for key in ("opening_width", "opening_height")
+    }
+    key = max(room, key=room.get)
+    if room[key] <= 0:
+        return None
+    return replace(p, **{key: max(LIMITS[key][0], getattr(p, key) - 2)})
+
+
 def build(requested, quality="preview"):
     if quality not in QUALITY:
         raise ValueError("Unknown mesh quality.")
@@ -988,30 +1072,39 @@ def build(requested, quality="preview"):
         floors = seat_floors(target, auto=p.auto_seat)
         lowest = floors[-1] if relaxed else floors[0]
         proxy = mounting_proxy(solid, cut, depth)
-        holes = (
-            fit_bolt_and_screw(
+        grown = replace(
+            p,
+            width=min(LIMITS["width"][1], p.width + 2),
+            height=min(LIMITS["height"][1], p.height + 2),
+        )
+        if p.bolt_mount:
+            holes = fit_bolt_and_screw(
                 p,
                 proxy,
                 np.array(proxy.bounding_box()).reshape(2, 3),
                 target,
                 floor=lowest,
             )
-            if p.bolt_mount
-            else screw_layout(p, proxy, target, floor=lowest)
-        )
-        grown = replace(
-            p,
-            width=min(LIMITS["width"][1], p.width + 2),
-            height=min(LIMITS["height"][1], p.height + 2),
-        )
-        # Two screws belong either side of the pocket and a third on the
-        # middle line below it. A layout that could only crowd them together
-        # over or beside the pocket takes a bigger body, as a screw that
-        # does not fit at all would, until the sliders run out.
-        crowded = not p.bolt_mount and (
-            (len(holes) >= 2 and abs(holes[0].x - holes[1].x) < p.opening_width)
-            or (len(holes) == 3 and abs(holes[2].x) > 0.5)
-        )
+            crowded = False
+        else:
+            # Two screws belong either side of the pocket and a third on
+            # the middle line below it. Where the body is too narrow for
+            # that, they go above and below the pocket instead. A layout
+            # that could only crowd them together over or beside the pocket
+            # takes a bigger body, as a screw that does not fit at all
+            # would, until the sliders run out.
+            first = None
+            for layout in ("beside", "across"):
+                holes = screw_layout(
+                    p, proxy, target, screw_targets(p, proxy, layout), floor=lowest
+                )
+                crowded = crowded_screws(p, holes, layout)
+                if first is None:
+                    first = holes, crowded
+                if holes and not crowded:
+                    break
+            else:
+                holes, crowded = first
         if holes and (not crowded or grown == p):
             p = replace(p, seat_depth=holes[0].seat)
             break
@@ -1020,9 +1113,16 @@ def build(requested, quality="preview"):
             p, relaxed = start, True
             continue
         if grown == p:
-            raise ValueError(
-                "Hardware could not fit this body, even at the largest size the sliders allow. Use fewer holes or smaller recesses, or turn holes off."
-            )
+            # The body is as big as its sliders allow and a screw still has
+            # nowhere to go, as on a small Overall scale: the opening gives,
+            # as it does for the lip in fit_pocket.
+            smaller = smaller_opening(p)
+            if smaller is None:
+                raise ValueError(
+                    "Hardware could not fit this body, even at the largest size the sliders allow. Use fewer holes or smaller recesses, or turn holes off."
+                )
+            p = fit_pocket(smaller)
+            continue
         # A bigger body changes the face over the lip, so the pocket is
         # fitted again: otherwise a lip checked on the smaller body exports
         # too thin, and the reopened design fits it to less incut.
