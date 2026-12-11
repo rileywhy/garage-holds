@@ -66,7 +66,7 @@
   },
   "jug": {
     "dimensions": [126.59, 75.07, 50.91],
-    "triangles": 6606,
+    "triangles": 6610,
     "screws": 4,
     "status": "Preview is current. Export builds a finer version of this shape.",
     "search": "",
@@ -88,11 +88,11 @@
       "bolt_head_diameter": 20,
       "screw_count": 4,
       "auto_spacing": true,
-      "screw_spacing": 81.015576171875,
+      "screw_spacing": 87.015576171875,
       "shank_diameter": 5.5,
       "head_diameter": 11,
       "auto_seat": true,
-      "seat_depth": 10,
+      "seat_depth": 8.5,
       "end_wrap": 115,
       "arc_rise": 5,
       "size": 100,
@@ -103,7 +103,7 @@
       "bar_clearance": 45,
       "bar_thickness": 32
     },
-    "stlBytes": 1574284
+    "stlBytes": 1577084
   },
   "foot": {
     "dimensions": [44.88, 31.09, 15.83],

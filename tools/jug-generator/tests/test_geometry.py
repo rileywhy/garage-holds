@@ -264,13 +264,25 @@ class GeometryTests(unittest.TestCase):
                         ):
                             seat = model.parameters.seat_depth
                             cone = 0 if is_bolt else (head - shank) / 2
-                            for z, diameter in ((0.5, shank), (seat / 2, shank), (seat + cone + 0.5, head)):
+                            # A screw keeps 2 mm beside its shank and 5 mm
+                            # around its head; a bolt keeps 5 mm throughout.
+                            shank_margin, head_margin = (
+                                (5.0, 5.0) if is_bolt else crimp.JUG_ROW_CLEARANCE
+                            )
+                            for z, diameter, margin in (
+                                (0.5, shank, shank_margin),
+                                (seat / 2, shank, shank_margin),
+                                (seat + cone + 0.5, head, head_margin),
+                            ):
                                 contours = solid.slice(z).to_polygons()
                                 for center in centers:
                                     self.assertTrue(
                                         _inside(np.asarray([center]), contours)[0]
                                     )
-                                    self.assertGreaterEqual(boundary_distance(np.array(center), contours) - diameter / 2, 4.9)
+                                    self.assertGreaterEqual(
+                                        boundary_distance(np.array(center), contours) - diameter / 2,
+                                        margin - 0.1,
+                                    )
 
     def test_deeper_mounting_arc_for_odd_and_even_hole_counts(self):
         for count in range(2, 7):
@@ -472,7 +484,7 @@ class GeometryTests(unittest.TestCase):
                     engine,
                     crimp._solid(blank.mesh),
                     float(model.parameters.seat_depth),
-                    edge_clearance=5.0,
+                    edge_clearance=crimp.JUG_ROW_CLEARANCE,
                     shallow_row=True,
                 )
                 screws = np.array(model.screws)

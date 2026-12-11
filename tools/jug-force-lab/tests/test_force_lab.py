@@ -311,7 +311,8 @@ class ScrewTests(unittest.TestCase):
             self.assertEqual(set(row), set(materials.SCREWS))
 
     def test_more_thread_in_the_wall_grips_harder(self):
-        short = force.analyze(JUG, force.Load(), screw_length=21)
+        # 10 mm past the deepest seat: less than the 12 mm of thread a screw needs.
+        short = force.analyze(JUG, force.Load(), screw_length=max(h.seat for h in JUG.holes) + 10)
         self.assertLess(short["fasteners"][0]["capacity"]["wall"], DEFAULT["fasteners"][0]["capacity"]["wall"])
         self.assertTrue(any("too short" in n for n in short["notes"]))
 
