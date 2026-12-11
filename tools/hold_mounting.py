@@ -206,6 +206,7 @@ def fit_bolt_and_screw(
     layout_target=None,
     enclose_requested=True,
     screw_target=None,
+    bolt_target=None,
     floor,
 ):
     """Require a centreline M10 counterbore and a separated anti-rotation screw.
@@ -215,11 +216,18 @@ def fit_bolt_and_screw(
     seat comes below floor. A caller can name where the screw belongs
     (screw_target); it then takes the eligible spot nearest there instead of
     the longest lever arm.
+
+    The bolt sits on the line x = 0, nearest the middle, unless the caller
+    names where it belongs (bolt_target): it then takes the eligible spot
+    nearest there, anywhere in the body. A bent pinch's middle is off x = 0,
+    which crosses its body only near one end; the bolt landed there.
     """
     lo, hi = bounds
     xs = np.unique(np.append(np.linspace(lo[0], hi[0], 41), 0))
     xx, yy = np.meshgrid(xs, np.linspace(lo[1], hi[1], 45))
     points = np.column_stack((xx.ravel(), yy.ravel()))
+    if bolt_target is not None:
+        points = np.vstack((points, np.asarray(bolt_target, dtype=float)[None, :2]))
     requested_seat = target
     if layout_target is not None:
         target = layout_target
@@ -238,7 +246,8 @@ def fit_bolt_and_screw(
                 ),
             )
         ]
-        bolts = bolts[np.abs(bolts[:, 0]) < 1e-8]
+        if bolt_target is None:
+            bolts = bolts[np.abs(bolts[:, 0]) < 1e-8]
         screws = points[
             _inside(
                 points,
@@ -255,7 +264,11 @@ def fit_bolt_and_screw(
         if not len(bolts) or not len(screws):
             continue
         center_y = (lo[1] + hi[1]) / 2
-        order = np.argsort(abs(bolts[:, 0]) * 3 + abs(bolts[:, 1] - center_y))
+        order = np.argsort(
+            abs(bolts[:, 0]) * 3 + abs(bolts[:, 1] - center_y)
+            if bolt_target is None
+            else np.sum((bolts - np.asarray(bolt_target)[:2]) ** 2, axis=1)
+        )
         separation = (p.bolt_head_diameter + p.head_diameter) / 2 + 3
         for bolt in bolts[order[:30]]:
             distances = np.linalg.norm(screws - bolt, axis=1)
