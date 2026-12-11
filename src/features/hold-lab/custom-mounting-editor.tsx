@@ -1,0 +1,323 @@
+"use client";
+
+import { Trash2 } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Parameters, Preview } from "./api";
+import {
+  MAX_CUSTOM_HOLES,
+  footprintBox,
+  formatHoles,
+  holeDiameters,
+  parseHoles,
+  type CustomHole,
+} from "./custom-mounting";
+
+const PAD = 8; // mm around the hold
+const MAX_SEAT = 150;
+const MAX_HEIGHT = 320; // px
+
+// The hold seen from the front, as it hangs on the wall, shaded lighter the
+// further it stands off the wall. Click the hold to add a screw, drag a
+// hole to move it; each hole's kind, place and depth are in the list below.
+export function CustomMountingEditor({
+  preview,
+  parameters,
+  color,
+  onChange,
+}: {
+  preview: Preview | null;
+  parameters: Parameters;
+  // The lab's model colour, as the 3D view draws the hold (its default
+  // when the lab names none).
+  color?: number;
+  onChange: (text: string) => void;
+}) {
+  const committed = useMemo(
+    () => parseHoles(parameters.custom_holes),
+    [parameters.custom_holes],
+  );
+  // While dragging, the holes move here; the setting changes on release,
+  // so a drag asks for one preview, not one per pixel.
+  const [dragging, setDragging] = useState<{
+    index: number;
+    holes: CustomHole[];
+  } | null>(null);
+  const [selected, setSelected] = useState(0);
+  const holes = dragging?.holes ?? committed;
+  const canvas = useRef<HTMLCanvasElement>(null);
+
+  // The frame is kept while the hold is rebuilt with new holes, so the
+  // drawing does not jump: it follows the body, not the holes.
+  const frame = useMemo(() => {
+    if (!preview?.vertices.length) return null;
+    const box = footprintBox(preview.vertices);
+    return {
+      ...box,
+      left: box.minX - PAD,
+      top: box.maxY + PAD,
+      width: box.maxX - box.minX + 2 * PAD,
+      height: box.maxY - box.minY + 2 * PAD,
+    };
+  }, [preview]);
+
+  useEffect(() => {
+    const element = canvas.current;
+    if (!element || !frame || !preview) return;
+    // The panel's width, or less for a tall hold, which would otherwise
+    // push the hole list far down the panel.
+    const room = element.parentElement?.clientWidth ?? element.clientWidth;
+    const ratio = window.devicePixelRatio || 1;
+    const scale = Math.min(room / frame.width, MAX_HEIGHT / frame.height);
+    element.style.width = `${frame.width * scale}px`;
+    element.style.height = `${frame.height * scale}px`;
+    element.width = Math.round(frame.width * scale * ratio);
+    element.height = Math.round(frame.height * scale * ratio);
+    const g = element.getContext("2d");
+    if (!g) return;
+    g.setTransform(ratio * scale, 0, 0, -ratio * scale, 0, 0);
+    g.translate(-frame.left, -frame.top);
+    g.clearRect(
+      frame.left,
+      frame.top - frame.height,
+      frame.width,
+      frame.height,
+    );
+    const styles = getComputedStyle(element);
+    const body = `#${(color ?? 0xc9b9a5).toString(16).padStart(6, "0")}`;
+    const recess =
+      styles.getPropertyValue("--lab-mount-hole").trim() || "#c2410c";
+    // Triangles from the wall outward, so the parts standing furthest off
+    // the wall are drawn last, on top.
+    const v = preview.vertices;
+    const faces = preview.faces
+      .map((f) => ({ f, z: (v[f[0]][2] + v[f[1]][2] + v[f[2]][2]) / 3 }))
+      .sort((a, b) => a.z - b.z);
+    const deepest = frame.maxZ || 1;
+    for (const { f, z } of faces) {
+      g.beginPath();
+      g.moveTo(v[f[0]][0], v[f[0]][1]);
+      g.lineTo(v[f[1]][0], v[f[1]][1]);
+      g.lineTo(v[f[2]][0], v[f[2]][1]);
+      g.closePath();
+      g.globalAlpha = 1;
+      g.fillStyle = body;
+      g.fill();
+      g.fillStyle = "#000";
+      g.globalAlpha = 0.45 * (1 - z / deepest);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+    holes.forEach((hole, index) => {
+      const { shank, head } = holeDiameters(parameters, hole);
+      g.lineWidth = (index === selected ? 2 : 1.2) / scale;
+      g.strokeStyle = recess;
+      g.beginPath();
+      g.arc(hole.x, hole.y, head / 2, 0, Math.PI * 2);
+      g.stroke();
+      g.fillStyle = recess;
+      g.beginPath();
+      g.arc(hole.x, hole.y, shank / 2, 0, Math.PI * 2);
+      g.fill();
+      // Numbers read upright: undo the flip for the label.
+      g.save();
+      g.translate(hole.x + head / 2 + 1, hole.y + head / 2);
+      g.scale(1 / scale, -1 / scale);
+      g.fillStyle = styles.color;
+      g.font = "600 12px system-ui, sans-serif";
+      g.fillText(String(index + 1), 0, 0);
+      g.restore();
+    });
+  }, [frame, preview, holes, parameters, selected, color]);
+
+  function toModel(event: React.PointerEvent<HTMLCanvasElement>) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    const scale = rect.width / frame!.width;
+    return {
+      x: frame!.left + (event.clientX - rect.left) / scale,
+      y: frame!.top - (event.clientY - rect.top) / scale,
+    };
+  }
+
+  function holeAt(x: number, y: number) {
+    let best = -1;
+    let distance = Infinity;
+    holes.forEach((hole, index) => {
+      const d = Math.hypot(hole.x - x, hole.y - y);
+      const { head } = holeDiameters(parameters, hole);
+      if (d <= Math.max(head / 2, 4) && d < distance) {
+        best = index;
+        distance = d;
+      }
+    });
+    return best;
+  }
+
+  function commit(next: CustomHole[]) {
+    onChange(formatHoles(next));
+  }
+
+  function update(index: number, change: Partial<CustomHole>) {
+    commit(holes.map((h, i) => (i === index ? { ...h, ...change } : h)));
+  }
+
+  if (!frame) return null;
+  const selectedHole = holes[selected];
+  const seat = Number(parameters.seat_depth) || 6;
+  return (
+    <div className="lab-mount">
+      <canvas
+        ref={canvas}
+        className="lab-mount-canvas"
+        role="img"
+        aria-label={`Front view of the hold with ${holes.length} hand-placed ${
+          holes.length === 1 ? "hole" : "holes"
+        }. Click to add a screw; drag a hole to move it.`}
+        onPointerDown={(event) => {
+          const { x, y } = toModel(event);
+          const index = holeAt(x, y);
+          if (index >= 0) {
+            setSelected(index);
+            setDragging({ index, holes });
+            event.currentTarget.setPointerCapture(event.pointerId);
+          } else if (holes.length < MAX_CUSTOM_HOLES) {
+            const kind = selectedHole?.bolt === false ? selectedHole : null;
+            setSelected(holes.length);
+            commit([...holes, { bolt: false, x, y, seat: kind?.seat ?? seat }]);
+          }
+        }}
+        onPointerMove={(event) => {
+          if (!dragging) return;
+          const { x, y } = toModel(event);
+          setDragging({
+            index: dragging.index,
+            holes: dragging.holes.map((h, i) =>
+              i === dragging.index ? { ...h, x, y } : h,
+            ),
+          });
+        }}
+        onPointerUp={() => {
+          if (!dragging) return;
+          const moved = dragging.holes;
+          setDragging(null);
+          commit(moved);
+        }}
+        onPointerCancel={() => setDragging(null)}
+      />
+      <p className="lab-hint">
+        Seen from the front. Click the hold to add a screw (up to{" "}
+        {MAX_CUSTOM_HOLES}), drag a hole to move it. Depth is how far off the
+        wall the recess starts: more plastic under the head, a shorter screw
+        into the wall.
+      </p>
+      <ol className="lab-mount-list">
+        {holes.map((hole, index) => (
+          <li
+            key={index}
+            className={index === selected ? "is-selected" : undefined}
+            onFocus={() => setSelected(index)}
+          >
+            <span className="lab-mount-number">{index + 1}</span>
+            <select
+              aria-label={`Hole ${index + 1} kind`}
+              value={hole.bolt ? "b" : "s"}
+              onChange={(e) => update(index, { bolt: e.target.value === "b" })}
+            >
+              <option value="s">Screw</option>
+              <option value="b">Bolt</option>
+            </select>
+            <NumberField
+              label="X"
+              hole={index}
+              value={hole.x}
+              onCommit={(x) => update(index, { x })}
+            />
+            <NumberField
+              label="Y"
+              hole={index}
+              value={hole.y}
+              onCommit={(y) => update(index, { y })}
+            />
+            <NumberField
+              label="Depth"
+              hole={index}
+              value={hole.seat}
+              min={0}
+              max={Math.min(MAX_SEAT, Math.ceil(frame.maxZ))}
+              onCommit={(value) => update(index, { seat: value })}
+            />
+            <button
+              type="button"
+              className="lab-mount-remove"
+              aria-label={`Remove hole ${index + 1}`}
+              disabled={holes.length === 1}
+              onClick={() => {
+                setSelected(Math.max(0, Math.min(selected, holes.length - 2)));
+                commit(holes.filter((_, i) => i !== index));
+              }}
+            >
+              <Trash2 size={15} />
+            </button>
+          </li>
+        ))}
+      </ol>
+      {preview?.mounting_notes && preview.mounting_notes.length > 0 && (
+        <p className="lab-hint lab-mount-note">
+          Built as placed, but check: {preview.mounting_notes.join("; ")}.
+        </p>
+      )}
+    </div>
+  );
+}
+
+// A number that only changes the design on Enter or leaving the field, so
+// typing "-12" does not build "-" and "-1" on the way.
+function NumberField({
+  label,
+  hole,
+  value,
+  min,
+  max,
+  onCommit,
+}: {
+  label: string;
+  hole: number;
+  value: number;
+  min?: number;
+  max?: number;
+  onCommit: (value: number) => void;
+}) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  const shown = editing ? text : String(value);
+  function finish() {
+    setEditing(false);
+    let next = Number(text);
+    if (text.trim() === "" || !Number.isFinite(next)) return;
+    if (min !== undefined) next = Math.max(min, next);
+    if (max !== undefined) next = Math.min(max, next);
+    if (next !== value) onCommit(next);
+  }
+  return (
+    <label className="lab-mount-field">
+      <span>{label}</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step={0.5}
+        min={min}
+        max={max}
+        aria-label={`Hole ${hole + 1} ${label.toLowerCase()} (mm)`}
+        value={shown}
+        onFocus={() => {
+          setText(String(value));
+          setEditing(true);
+        }}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={finish}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+        }}
+      />
+    </label>
+  );
+}
