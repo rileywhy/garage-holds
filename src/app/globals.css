@@ -2956,6 +2956,90 @@ svg {
 .lab-card h3 {
   font-size: 13px;
 }
+/* Custom mounting: the hold from the front, with its hand-placed holes. */
+.lab-mount {
+  --lab-mount-hole: var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.lab-mount-canvas {
+  display: block;
+  align-self: center;
+  max-width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--subtle-bg);
+  color: var(--ink);
+  cursor: crosshair;
+  touch-action: none;
+}
+.lab-mount-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* Two lines a hole: its number, kind and remove; then x, y and depth. */
+.lab-mount-list li {
+  display: grid;
+  grid-template-columns: 18px repeat(3, minmax(0, 1fr)) 28px;
+  align-items: end;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 5px;
+  font-size: 12px;
+}
+.lab-mount-list li.is-selected {
+  background: var(--subtle-bg);
+}
+.lab-mount-list li > select {
+  grid-column: 2 / 5;
+}
+.lab-mount-list .lab-mount-field:first-of-type {
+  grid-column: 2;
+}
+.lab-mount-number {
+  align-self: center;
+  font-weight: 600;
+  color: var(--accent);
+}
+.lab-mount-list select,
+.lab-mount-field input {
+  width: 100%;
+  min-width: 0;
+  border: 1px solid var(--input-line);
+  border-radius: 5px;
+  padding: 5px 6px;
+  background: var(--subtle-bg);
+  color: var(--ink);
+  font-size: 12px;
+}
+.lab-mount-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.lab-mount-remove {
+  grid-row: 1;
+  grid-column: 5;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.lab-mount-remove:disabled {
+  opacity: 0.35;
+}
+.lab-mount-note {
+  color: var(--ink);
+}
 .lab-profile {
   width: 100%;
   height: auto;

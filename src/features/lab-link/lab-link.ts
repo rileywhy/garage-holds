@@ -32,7 +32,11 @@ function same(a: LinkValue, b: LinkValue) {
 
 // One value from the query, typed like the default it replaces. Anything
 // that does not parse is ignored, so a mangled link still opens the lab.
-export function parseLinkValue(raw: string, like: LinkValue): LinkValue | null {
+export function parseLinkValue(
+  raw: string,
+  like: LinkValue,
+  key = "",
+): LinkValue | null {
   if (typeof like === "boolean") {
     if (raw === "true" || raw === "1") return true;
     if (raw === "false" || raw === "0") return false;
@@ -42,7 +46,8 @@ export function parseLinkValue(raw: string, like: LinkValue): LinkValue | null {
     const value = Number(raw);
     return raw.trim() !== "" && Number.isFinite(value) ? value : null;
   }
-  return raw.length <= 40 ? raw : null;
+  // Text is a short name, except a dozen hand-placed holes (custom_holes).
+  return raw.length <= (key === "custom_holes" ? 400 : 40) ? raw : null;
 }
 
 export function formatLinkValue(value: LinkValue): string {
@@ -87,7 +92,7 @@ export function readLink(
   let found = preset !== null;
   for (const [key, raw] of query) {
     if (!(key in defaults)) continue;
-    const value = parseLinkValue(raw, defaults[key]);
+    const value = parseLinkValue(raw, defaults[key], key);
     if (value === null) continue;
     parameters[key] = value;
     found = true;
@@ -165,6 +170,7 @@ const CLASSIC_PINCH_SETTINGS = new Set([
   "bolt_mount",
   "bolt_diameter",
   "bolt_head_diameter",
+  "custom_holes",
 ]);
 
 export function hasPinchSettings(keys: Iterable<string>) {

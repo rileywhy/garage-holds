@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  customMountingOn,
+  formatHoles,
+  parseHoles,
+  seedHoles,
+} from "../src/features/hold-lab/custom-mounting";
+import { mountingControlVisible } from "../src/features/hold-lab/mounting";
+import { parseLinkValue, readLink } from "../src/features/lab-link/lab-link";
+
+test("hand-placed holes round-trip through their text", () => {
+  const holes = parseHoles("s,-40.54,8,6;b,0,-0.01,12.25");
+  assert.deepEqual(holes, [
+    { bolt: false, x: -40.54, y: 8, seat: 6 },
+    { bolt: true, x: 0, y: -0.01, seat: 12.25 },
+  ]);
+  assert.equal(formatHoles(holes), "s,-40.5,8,6;b,0,0,12.3");
+  assert.deepEqual(parseHoles(""), []);
+  // A mangled entry is dropped; the generator names a wrong one.
+  assert.deepEqual(parseHoles("s,1,2;q,1,2,3;s,a,2,3;b,1,2,3"), [
+    { bolt: true, x: 1, y: 2, seat: 3 },
+  ]);
+});
+
+test("custom placement starts from the holes on screen", () => {
+  const preview = {
+    vertices: [
+      [-10, -5, 0],
+      [10, 5, 20],
+    ],
+    screws: [[12, 3]] as [number, number][],
+    bolts: [[0, -1]] as [number, number][],
+  };
+  assert.deepEqual(seedHoles(preview, { seat_depth: 9 }), [
+    { bolt: true, x: 0, y: -1, seat: 9 },
+    { bolt: false, x: 12, y: 3, seat: 9 },
+  ]);
+  // Nothing drilled yet: one screw in the middle.
+  assert.deepEqual(
+    seedHoles({ ...preview, screws: [], bolts: [] }, { seat_depth: 9 }),
+    [{ bolt: false, x: 0, y: 0, seat: 9 }],
+  );
+});
+
+test("placing holes by hand hides the automatic layout's settings", () => {
+  const custom = { screws: true, custom_holes: "s,0,0,6" };
+  assert.equal(customMountingOn(custom), true);
+  assert.equal(customMountingOn({ ...custom, custom_holes: "" }), false);
+  for (const key of ["screw_count", "screw_spacing", "screw_arc", "seat_depth"])
+    assert.equal(mountingControlVisible(key, custom), false, key);
+  assert.equal(mountingControlVisible("head_diameter", custom), true);
+  // The bolt's sizes show only while a hole is a bolt.
+  assert.equal(mountingControlVisible("bolt_diameter", custom), false);
+  assert.equal(
+    mountingControlVisible("bolt_diameter", {
+      ...custom,
+      custom_holes: "s,0,0,6;b,1,1,8",
+    }),
+    true,
+  );
+  // With holes off, the setting is kept but changes nothing.
+  assert.equal(
+    mountingControlVisible("screw_count", { ...custom, screws: false }),
+    true,
+  );
+});
+
+test("a link carries a dozen hand-placed holes", () => {
+  const twelve = formatHoles(
+    Array.from({ length: 12 }, (_, i) => ({
+      bolt: i % 2 === 0,
+      x: -123.4 + i,
+      y: 56.7 - i,
+      seat: 12.5,
+    })),
+  );
+  assert.equal(parseLinkValue(twelve, "", "custom_holes"), twelve);
+  assert.equal(parseLinkValue(twelve, "", "shape"), null);
+  const link = readLink(`?custom_holes=${encodeURIComponent(twelve)}`, {
+    width: 50,
+    custom_holes: "",
+  });
+  assert.equal(link?.parameters.custom_holes, twelve);
+});
