@@ -319,6 +319,26 @@ class RoundPinchTests(unittest.TestCase):
         long = build(replace(PLAIN, height=60, bend=25))
         self.assertAlmostEqual(long.parameters.bend, BEND_SHARE * 60, delta=0.5)
 
+    def test_bent_pinch_bolts_through_its_middle(self):
+        # A visitor's long, bent pinch had its bolt and screw both at one
+        # end: the bolt was sought only on x = 0, which a bent pinch's body
+        # crosses near its ends, not its middle.
+        visitor = parse_parameters(
+            dict(
+                width=59, depth=60, rounding=13, thumb_incut=5,
+                finger_incut=9.5, top_rise=12, height=147, end_rounding=33,
+                arch=0, hourglass=19, taper=50, bend=20.5, bolt_mount=True,
+            )
+        )
+        model = build(visitor)
+        (bolt,) = [h for h in model.holes if h.bolt]
+        (screw,) = [h for h in model.holes if not h.bolt]
+        length = model.parameters.height * model.parameters.size / 100
+        self.assertLess(abs(bolt.y), length * 0.1)
+        self.assertGreater(bolt.x, 5)  # on the bent line, not x = 0
+        self.assertGreater(abs(screw.y - bolt.y), 25)
+        assert_recesses_enclosed(self, model)
+
     def test_recesses_stay_enclosed_over_deep_hollows(self):
         for change in (
             dict(thumb_incut=16, finger_incut=16, depth=60),

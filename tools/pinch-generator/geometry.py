@@ -590,6 +590,9 @@ def build(requested, quality="preview", body=CLASSIC):
                 np.array(proxy.bounding_box()).reshape(2, 3),
                 target,
                 screw_target=np.array(targets[0]),
+                # The middle of the pinch's own line: a bent pinch's is
+                # off x = 0.
+                bolt_target=np.array(screw_targets(p, proxy, 1)[0]),
                 floor=lowest,
             )
             if p.bolt_mount
