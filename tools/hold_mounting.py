@@ -153,10 +153,15 @@ def _room(
     check_mid_shank=True,
 ):
     cone = 0 if bolt else (head - shank) / 2
-    shank_inset = shank / 2 + (2 if edge_clearance is None else edge_clearance)
-    head_inset = head / 2 + (
-        SCREW_HEAD_MARGIN if edge_clearance is None else edge_clearance
-    )
+    # One clearance for the shank and head alike, or a (shank, head) pair.
+    if edge_clearance is None:
+        shank_margin, head_margin = 2, SCREW_HEAD_MARGIN
+    elif isinstance(edge_clearance, tuple):
+        shank_margin, head_margin = edge_clearance
+    else:
+        shank_margin = head_margin = edge_clearance
+    shank_inset = shank / 2 + shank_margin
+    head_inset = head / 2 + head_margin
     checks = [(0.5, shank_inset)]
     if check_mid_shank:
         checks.append((seat / 2, shank_inset))

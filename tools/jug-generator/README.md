@@ -61,7 +61,10 @@ height when the requested base cannot contain the grip and mounting holes.
 The outside shape is resolved independently of the screw seat. Automatic
 fitting aims for 40% of the projection (at most 20 mm) and comes down to fit,
 preferring at least 8 mm and never leaving less than 5 mm under the screw
-heads. A jug too small for its screw row at that seat (a Deep jug below about
+heads. Among the seats down to that 8 mm, the row takes the one that puts the
+outer screws highest (a shallower seat lets the head recesses reach further
+into the wings, where the back rises), and the deeper seat whenever the
+heights are within half a millimetre. A jug too small for its screw row at that seat (a Deep jug below about
 90%, a Board jug below about 85%) closes the row up toward the middle, where
 the body is thick, and keeps its size; only when even the closest row does not
 fit does the body grow below the grip, by up to 30 mm of body height, reported
@@ -72,8 +75,10 @@ depth while preserving body dimensions
 and hole centers. Its range reaches the top of the hold profile. Where the
 chosen seat is above the local surface, the countersink no longer intersects
 the hold, leaving only the through-hole.
-Shanks and head recesses retain at least 5 mm of material to the body edges at the fitting slices, including
-in bolt mode. This geometric clearance is not a strength rating.
+Head recesses retain at least 5 mm of material to the body edges at the fitting slices, and shanks 2 mm,
+as in every other lab; bolt mode keeps 5 mm for both. The back of a jug tapers in toward the wall, so a
+5 mm shank margin there held the outer screws well below the wings. This geometric clearance is not a
+strength rating.
 
 `crimp_engine.py` loads the existing Crimp Lab as an isolated Python package.
 `geometry.py` delegates mesh generation, fitting, screw holes and material

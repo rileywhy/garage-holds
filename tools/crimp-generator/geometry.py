@@ -378,6 +378,11 @@ def _check_deadline(deadline: float | None) -> None:
 # has always used there, so the seat rule (RIL-136) leaves every jug's
 # outside, and the time it takes to find, as it was.
 JUG_BODY_SEAT = 12.0
+# A jug's screw row keeps 2 mm of plastic beside each shank, as every other
+# lab does, and 5 mm around each head recess. The back of a jug tapers in
+# toward the wall, so a 5 mm shank margin there held the outer screws well
+# below the wings, where they lever best against a pull (see build).
+JUG_ROW_CLEARANCE = (2.0, 5.0)
 
 
 def automatic_seat(p: Parameters) -> float:
@@ -669,7 +674,7 @@ def _build(
                     p,
                     mounting_solid,
                     float(seat),
-                    edge_clearance=5.0 if jug else None,
+                    edge_clearance=JUG_ROW_CLEARANCE if jug else None,
                     shallow_row=True,
                 )
             return rooms[key]
@@ -681,7 +686,7 @@ def _build(
             room_polygons = room_at(seat)
             widest = _screw_positions(
                 p, mounting_solid, float(seat), limit_candidates,
-                edge_clearance=5.0 if jug else None,
+                edge_clearance=JUG_ROW_CLEARANCE if jug else None,
                 arc_bias=screw_arc if jug else 6.0,
                 room_polygons=room_polygons,
             )
@@ -697,7 +702,7 @@ def _build(
                     p, jug=jug or end_wrap > 0,
                     mounting_width=mounting_width, spans=refine_spans,
                 ),
-                edge_clearance=5.0 if jug else None,
+                edge_clearance=JUG_ROW_CLEARANCE if jug else None,
                 arc_bias=screw_arc if jug else 6.0,
                 room_polygons=room_polygons,
             )
@@ -714,7 +719,7 @@ def _build(
                     room_polygons = room_at(seat)
                     screws = _screw_positions(
                         p, mounting_solid, float(seat), rows,
-                        edge_clearance=5.0 if jug else None,
+                        edge_clearance=JUG_ROW_CLEARANCE if jug else None,
                         arc_bias=6.0 if jug else screw_arc,
                         require_arc=require_arc,
                         room_polygons=room_polygons,
@@ -785,17 +790,40 @@ def _build(
                     p, jug=True, mounting_width=mounting_width,
                     spans=preferred + np.arange(0, reach - preferred + 1e-9, 2.0)[::-1],
                 )
+                # A jug is levered off the wall about its bottom edge, so
+                # the outer holes should sit as high as they can. A lower
+                # seat lets the head recesses reach further into the
+                # wings, where the back rises, so every seat down to the
+                # floor is tried and the highest outer holes win; the
+                # deeper seat wins anything within half a millimetre.
+                best = None
+                for lower in seats[seats <= seat + 1e-9]:
+                    _check_deadline(deadline)
+                    room = room_at(lower)
+                    row = _screw_positions(
+                        p, mounting_solid, float(lower), candidates,
+                        edge_clearance=JUG_ROW_CLEARANCE, arc_bias=0,
+                        room_polygons=room,
+                    )
+                    if not row:
+                        continue
+                    height = min(row[0][1], row[-1][1])
+                    if best is None or height > best[0] + 0.5:
+                        best = (height, float(lower), room)
+                if best is not None and best[1] != seat:
+                    seat, selected_room = best[1], best[2]
+                    spacing_limit = widest_span(seat)
         if jug:
             # Resolve one mounting section for every arc setting, then apply
             # the requested inner-hole offset without moving outer holes.
             neutral = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=5.0, arc_bias=0,
+                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=0,
                 room_polygons=selected_room,
             )
             deepest = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=5.0, arc_bias=1e6,
+                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=1e6,
                 room_polygons=selected_room,
             )
             half_span = max(abs(neutral[0][0]), 1)
@@ -807,7 +835,7 @@ def _build(
             arc_limit = math.floor((min(limits, default=0) + 1e-6) * 2) / 2
             screws = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=5.0, arc_bias=min(screw_arc, arc_limit),
+                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=min(screw_arc, arc_limit),
                 room_polygons=selected_room,
             )
         if not p.auto_seat and jug:
