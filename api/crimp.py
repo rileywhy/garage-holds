@@ -14,9 +14,12 @@ from http.server import BaseHTTPRequestHandler
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools/crimp-generator"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from geometry import build  # noqa: E402
 from parameters import design_document, parse_parameters, schema  # noqa: E402
+
+from tools import custom_mounting  # noqa: E402
 
 MAX_BODY = 16384
 
@@ -24,8 +27,8 @@ MAX_BODY = 16384
 # Parameters are a frozen dataclass, so equal settings share one build; the
 # preview that is on screen and the export that follows it hit the cache.
 @lru_cache(maxsize=8)
-def cached_model(parameters, quality):
-    return build(parameters, quality)
+def cached_model(parameters, quality, holes=""):
+    return custom_mounting.build(build, parameters, quality, holes)
 
 
 class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
@@ -38,12 +41,14 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         if filename:
-            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            self.send_header(
+                "Content-Disposition", f'attachment; filename="{filename}"'
+            )
         self.end_headers()
         self.wfile.write(body)
 
     def do_GET(self):
-        self.send(200, schema())
+        self.send(200, custom_mounting.schema(schema()))
 
     def do_POST(self):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -59,11 +64,15 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
             action = request.get("action")
             if action not in {"preview", "stl", "validate"}:
                 raise ValueError("Unknown action.")
-            p = parse_parameters(request.get("parameters", {}))
+            values, holes = custom_mounting.split(request.get("parameters", {}))
+            p = parse_parameters(values)
             if action == "validate":
-                self.send(200, dict(parameters=asdict(p)))
+                self.send(
+                    200,
+                    dict(parameters=custom_mounting.settings(asdict(p), holes)),
+                )
             elif action == "stl":
-                mesh = cached_model(p, "export").mesh
+                mesh = cached_model(p, "export", holes).mesh
                 self.send(
                     200,
                     mesh.export(file_type="stl"),
@@ -71,9 +80,15 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
                     f"crimp-{p.edge_depth * (p.size / 100):g}mm-{p.incut:g}deg.stl",
                 )
             else:
-                model = cached_model(p, "preview")
+                model = cached_model(p, "preview", holes)
                 self.send(
-                    200, model.preview() | dict(design=design_document(model.parameters))
+                    200,
+                    custom_mounting.report(
+                        model.preview()
+                        | dict(design=design_document(model.parameters)),
+                        model,
+                        holes,
+                    ),
                 )
         except (ValueError, TypeError, OverflowError, json.JSONDecodeError) as error:
             self.send(400, dict(error=str(error)))

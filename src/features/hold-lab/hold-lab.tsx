@@ -78,6 +78,13 @@ import { presentControls } from "./control-presentation";
 import { LAB_KINDS, followPreview, modelMetrics } from "./kinds";
 import { mountingControlVisible } from "./mounting";
 import { ControlRow } from "./control-row";
+import { CustomMountingEditor } from "./custom-mounting-editor";
+import {
+  CUSTOM_HOLES,
+  customMountingOn,
+  formatHoles,
+  seedHoles,
+} from "./custom-mounting";
 import { Profile } from "./profile";
 
 const GROUPS = ["Grip", "Shape", "Mounting"] as const;
@@ -591,6 +598,7 @@ export function HoldLab({
 
   const scale = schema?.controls.find((control) => control.key === "size");
   const screws = Boolean(parameters.screws);
+  const custom = screws && customMountingOn(parameters);
   return (
     <div className="lab">
       <aside
@@ -697,37 +705,70 @@ export function HoldLab({
                     />
                     Mounting holes
                   </label>
-                  {!schema.boltless?.includes(String(parameters.shape)) && (
+                  {CUSTOM_HOLES in schema.defaults && (
                     <label className="lab-toggle">
                       <input
                         type="checkbox"
-                        checked={Boolean(parameters.bolt_mount)}
+                        checked={custom}
                         disabled={!screws}
-                        onChange={(e) => change("bolt_mount", e.target.checked)}
+                        onChange={(e) =>
+                          edit((p) => ({
+                            ...p,
+                            [CUSTOM_HOLES]: e.target.checked
+                              ? formatHoles(seedHoles(preview, p))
+                              : "",
+                          }))
+                        }
                       />
-                      Bolt + one screw
+                      Place holes myself
                     </label>
                   )}
-                  {Boolean(parameters.bolt_mount) && (
+                  {custom && (
+                    <CustomMountingEditor
+                      preview={preview}
+                      parameters={parameters}
+                      color={lab.color}
+                      onChange={(text) =>
+                        edit((p) => ({ ...p, [CUSTOM_HOLES]: text }))
+                      }
+                    />
+                  )}
+                  {!custom &&
+                    !schema.boltless?.includes(String(parameters.shape)) && (
+                      <label className="lab-toggle">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(parameters.bolt_mount)}
+                          disabled={!screws}
+                          onChange={(e) =>
+                            change("bolt_mount", e.target.checked)
+                          }
+                        />
+                        Bolt + one screw
+                      </label>
+                    )}
+                  {!custom && Boolean(parameters.bolt_mount) && (
                     <p className="lab-hint">
                       One flat-bottom M10 bolt recess and one countersunk
                       anti-rotation screw. Check the dimensions against your
                       hardware.
                     </p>
                   )}
-                  {schema.autoScrewCount && !parameters.bolt_mount && (
-                    <label className="lab-toggle">
-                      <input
-                        type="checkbox"
-                        checked={Boolean(parameters.auto_screw_count)}
-                        disabled={!screws}
-                        onChange={(e) =>
-                          change("auto_screw_count", e.target.checked)
-                        }
-                      />
-                      Choose the screw count from the size
-                    </label>
-                  )}
+                  {!custom &&
+                    schema.autoScrewCount &&
+                    !parameters.bolt_mount && (
+                      <label className="lab-toggle">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(parameters.auto_screw_count)}
+                          disabled={!screws}
+                          onChange={(e) =>
+                            change("auto_screw_count", e.target.checked)
+                          }
+                        />
+                        Choose the screw count from the size
+                      </label>
+                    )}
                 </>
               )}
               {name === "Shape" && schema.shapes && (

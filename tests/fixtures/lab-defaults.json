@@ -28,7 +28,8 @@
       "shank_diameter": 5.5,
       "head_diameter": 11,
       "auto_seat": true,
-      "seat_depth": 11
+      "seat_depth": 11,
+      "custom_holes": ""
     },
     "stlBytes": 2560084
   },

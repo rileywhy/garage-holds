@@ -25,6 +25,11 @@ import trimesh
 # and refused every crimp under 7 mm. A seat set by hand is the maker's
 # own choice and may still go down to MANUAL_MIN_SEAT. seat_floors() is
 # the one place every lab takes these floors from.
+# Where a hold's back face is read: just off the wall.
+BACK_SLICE = 0.5
+# A back whose centre is this close to x = 0 is a symmetric hold whose
+# seeded surface moved it a little: its bolt stays on its own axis.
+SYMMETRIC = 1.5
 SEAT_SHARE = 0.4
 SEAT_MAX = 20.0
 SEAT_FLOOR = 8.0
@@ -201,6 +206,26 @@ def first_fitting_row(candidates, polygons):
     return [tuple(map(float, point)) for point in candidates[possible[np.argmax(fits)]]]
 
 
+def back_centre(solid) -> np.ndarray:
+    """The centre of the hold's footprint on the wall: the area centroid of
+    its back face, with a hold symmetric about x = 0 kept exactly on it."""
+    area = 0.0
+    moment = np.zeros(2)
+    for contour in solid.slice(BACK_SLICE).to_polygons():
+        a = np.asarray(contour, dtype=float)
+        b = np.roll(a, -1, axis=0)
+        cross = a[:, 0] * b[:, 1] - b[:, 0] * a[:, 1]
+        area += cross.sum() / 2
+        moment += ((a + b) * cross[:, None]).sum(axis=0) / 6
+    if abs(area) < 1e-9:
+        lo, hi = np.array(solid.bounding_box()).reshape(2, 3)[:, :2]
+        return (lo + hi) / 2
+    centre = moment / area
+    if abs(centre[0]) < SYMMETRIC:
+        centre[0] = 0.0
+    return centre
+
+
 def fit_bolt_and_screw(
     p,
     solid,
@@ -211,6 +236,7 @@ def fit_bolt_and_screw(
     layout_target=None,
     enclose_requested=True,
     screw_target=None,
+    bolt_target=None,
     floor,
 ):
     """Require a centreline M10 counterbore and a separated anti-rotation screw.
@@ -220,30 +246,42 @@ def fit_bolt_and_screw(
     seat comes below floor. A caller can name where the screw belongs
     (screw_target); it then takes the eligible spot nearest there instead of
     the longest lever arm.
+
+    The bolt is centred on the hold: on the upright line through the centre
+    of its back (back_centre), or through where the caller says it belongs
+    (bolt_target, a bent pinch's own middle), at the spot on that line
+    nearest the centre, the seat coming down until one fits; a hold with
+    no room on that line at any seat gets no layout, and the lab grows its
+    body as it would for any hardware that does not fit. The bolt used to
+    be sought on x = 0, nearest the middle of the bounding box, which put
+    a bent pinch's bolt at one end.
     """
+    if bolt_target is None:
+        bolt_target = back_centre(solid)
+    bolt_target = np.asarray(bolt_target, dtype=float)[:2]
     lo, hi = bounds
-    xs = np.unique(np.append(np.linspace(lo[0], hi[0], 41), 0))
+    xs = np.unique(np.append(np.linspace(lo[0], hi[0], 41), bolt_target[0]))
     xx, yy = np.meshgrid(xs, np.linspace(lo[1], hi[1], 45))
     points = np.column_stack((xx.ravel(), yy.ravel()))
+    points = np.vstack((points, bolt_target[None, :]))
+    on_line = np.abs(points[:, 0] - bolt_target[0]) < 1e-6
     requested_seat = target
     if layout_target is not None:
         target = layout_target
     seats = np.arange(max(floor, min(target, hi[2] - 3)), floor - 0.1, -0.5)
     for seat in seats:
-        bolts = points[
-            _inside(
-                points,
-                _room(
-                    solid,
-                    p.bolt_diameter,
-                    p.bolt_head_diameter,
-                    seat,
-                    True,
-                    edge_clearance,
-                ),
-            )
-        ]
-        bolts = bolts[np.abs(bolts[:, 0]) < 1e-8]
+        fits = _inside(
+            points,
+            _room(
+                solid,
+                p.bolt_diameter,
+                p.bolt_head_diameter,
+                seat,
+                True,
+                edge_clearance,
+            ),
+        )
+        bolts = points[fits & on_line]
         screws = points[
             _inside(
                 points,
@@ -259,8 +297,8 @@ def fit_bolt_and_screw(
         ]
         if not len(bolts) or not len(screws):
             continue
-        center_y = (lo[1] + hi[1]) / 2
-        order = np.argsort(abs(bolts[:, 0]) * 3 + abs(bolts[:, 1] - center_y))
+        # Up or down the line, nearest the centre.
+        order = np.argsort(np.abs(bolts[:, 1] - bolt_target[1]))
         separation = (p.bolt_head_diameter + p.head_diameter) / 2 + 3
         for bolt in bolts[order[:30]]:
             distances = np.linalg.norm(screws - bolt, axis=1)

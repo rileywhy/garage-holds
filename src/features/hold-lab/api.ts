@@ -85,6 +85,9 @@ export interface Preview {
   // body so the screws fit. The design's parameters already include them.
   adjusted: Record<string, number>;
   design: Design;
+  // Holes placed by hand (custom_holes): what was built as placed but may
+  // want another look, such as a recess breaking out of the side.
+  mounting_notes?: string[];
   // Sloper, jug, foot, pocket, pinch and crack: the complete settings as built,
   // which the sliders then show.
   parameters?: Parameters;
