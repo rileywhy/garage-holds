@@ -6,6 +6,9 @@ import type { Parameters, Preview } from "./api";
 
 export const CUSTOM_HOLES = "custom_holes";
 export const MAX_CUSTOM_HOLES = 12;
+// The least depth a hole may have: the generator raises anything lower
+// (MIN_SEAT in tools/custom_mounting.py).
+export const MIN_HOLE_SEAT = 2;
 
 export interface CustomHole {
   bolt: boolean;
@@ -68,7 +71,7 @@ export function seedHoles(
   preview: Pick<Preview, "screws" | "bolts" | "vertices"> | null,
   parameters: Parameters,
 ): CustomHole[] {
-  const seat = Number(parameters.seat_depth) || 6;
+  const seat = Math.max(MIN_HOLE_SEAT, Number(parameters.seat_depth) || 6);
   const holes = [
     ...(preview?.bolts ?? []).map(([x, y]) => ({ bolt: true, x, y, seat })),
     ...(preview?.screws ?? []).map(([x, y]) => ({ bolt: false, x, y, seat })),
@@ -111,4 +114,33 @@ export function holeDiameters(parameters: Parameters, hole: CustomHole) {
         shank: Number(parameters.shank_diameter) || 5,
         head: Number(parameters.head_diameter) || 10,
       };
+}
+
+// Whether (x, y) lies on the hold's flat back, the only place a hole may
+// start: on one of the triangles lying on the wall. A mesh with none
+// (nothing to tell by) lets the generator decide.
+const ON_WALL = 0.25; // mm off the back that still counts as on it
+export function onBack(
+  preview: Pick<Preview, "vertices" | "faces">,
+  x: number,
+  y: number,
+) {
+  const v = preview.vertices;
+  let wall = Infinity;
+  for (const vertex of v) wall = Math.min(wall, vertex[2]);
+  let anyBack = false;
+  for (const [i, j, k] of preview.faces) {
+    const a = v[i],
+      b = v[j],
+      c = v[k];
+    if (Math.max(a[2], b[2], c[2]) > wall + ON_WALL) continue;
+    anyBack = true;
+    const d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (y - b[1]);
+    const d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (y - c[1]);
+    const d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1]);
+    const negative = d1 < 0 || d2 < 0 || d3 < 0;
+    const positive = d1 > 0 || d2 > 0 || d3 > 0;
+    if (!(negative && positive)) return true;
+  }
+  return !anyBack;
 }

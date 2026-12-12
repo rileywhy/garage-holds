@@ -14,9 +14,12 @@ automatic holes are reported in), and the seat is how far off the wall the
 recess starts, as the Seat depth slider measures it.
 
 A hole only has to come out through the flat back. Anything else is the
-maker's call, so a recess that breaks out of the side or crowds another
-hole is built and noted rather than refused. A hole that would leave the
-hold in pieces is refused.
+maker's call, so a recess that breaks out of the side, one set deeper than
+the hold is thick there, or one that crowds another hole is built and
+noted rather than refused. A hole that would leave the hold in pieces is
+refused. A depth under MIN_SEAT (the floor a hand-set seat may come down
+to anywhere else) is raised to it: with less, the head has nothing under it
+to pull against.
 """
 
 import math
@@ -26,12 +29,13 @@ import manifold3d as manifold
 import numpy as np
 import trimesh
 
-from tools.hold_mounting import Hole, closed_mesh, drill
+from tools.hold_mounting import MANUAL_MIN_SEAT, Hole, closed_mesh, drill
 
 KEY = "custom_holes"
 MAX_HOLES = 12
 REACH = 400.0  # mm either way of the hold's origin
 MAX_SEAT = 150.0
+MIN_SEAT = MANUAL_MIN_SEAT
 # The tiny inset that keeps a check off the exact edge of a slice.
 BACK = 0.5
 
@@ -81,7 +85,7 @@ def parse(text) -> list[tuple[bool, float, float, float]]:
             raise ValueError(
                 f"Custom hole {number}'s depth must be between 0 and {MAX_SEAT:g} mm."
             )
-        holes.append((fields[0] == "b", x, y, seat))
+        holes.append((fields[0] == "b", x, y, max(seat, MIN_SEAT)))
     if len(holes) > MAX_HOLES:
         raise ValueError(f"Use at most {MAX_HOLES} custom holes.")
     return holes
@@ -118,24 +122,28 @@ def _inside(point, polygons) -> bool:
     return inside
 
 
-def _enclosed(solid, hole: Hole) -> bool:
-    """Whether the hole's shank and recess have plastic all round them, as
-    the automatic fitting requires (with a thinner wall: 1 mm)."""
+def _fit(solid, hole: Hole):
+    """None when the hole's shank and recess have plastic all round them, as
+    the automatic fitting requires (with a thinner wall: 1 mm); "deep" when
+    the hold is thinner there than the head's seat, so the head would sit
+    in the air; "side" when the recess breaks out of the side."""
     cone = 0 if hole.bolt else (hole.head - hole.shank) / 2
+    seated = hole.seat + cone + 0.5
+    section = solid.slice(seated)
+    if section.is_empty() or not _inside(
+        (hole.x, hole.y), section.to_polygons()
+    ):
+        return "deep"
     for z, radius in (
         (BACK, hole.shank / 2 + 1),
         (hole.seat / 2, hole.shank / 2 + 1),
         (hole.seat + 0.5, hole.head / 2 + 1),
-        (hole.seat + cone + 0.5, hole.head / 2 + 1),
+        (seated, hole.head / 2 + 1),
     ):
-        section = solid.slice(z)
-        if section.is_empty():
-            # The recess starts above the body: nothing to break out of.
-            return True
-        room = section.offset(-radius, manifold.JoinType.Round, 2, 32)
+        room = solid.slice(z).offset(-radius, manifold.JoinType.Round, 2, 32)
         if not _inside((hole.x, hole.y), room.to_polygons()):
-            return False
-    return True
+            return "side"
+    return None
 
 
 def holes_for(p, spec: str) -> list[Hole]:
@@ -166,7 +174,12 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
             raise ValueError(
                 f"Custom hole {number} misses the hold: move it onto the flat back."
             )
-        if not _enclosed(solid, hole):
+        fit = _fit(solid, hole)
+        if fit == "deep":
+            notes.append(
+                f"hole {number} is deeper than the hold is thick there, so its head has nothing to sit on"
+            )
+        elif fit == "side":
             notes.append(f"hole {number}'s recess breaks out of the side")
         for other_number, other in enumerate(holes[: number - 1], 1):
             gap = math.dist((hole.x, hole.y), (other.x, other.y))
