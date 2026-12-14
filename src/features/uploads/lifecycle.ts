@@ -7,6 +7,7 @@ import {
   photoObjectKeys,
 } from "@/features/holds/rows";
 import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
+import { alwaysNeedsPreview } from "./model-preview";
 
 // The storage sweep: reconciles the database with the bucket. Three things
 // can be left behind by an upload that never finished: a draft whose files
@@ -213,16 +214,16 @@ export async function sweep(
         console.error("sweep: photo sizes failed", { file, error });
       }
 
-  // Simplified copies for big STLs that have none: a publish whose copy
-  // failed or timed out, or a model from before copies existed. The size
-  // check is the cheap one; createModelPreview reads the header too.
+  // Preview copies for big STLs and for 3MFs that have none: a publish
+  // whose copy failed or timed out, or a model from before copies existed.
+  // The size check is the cheap one; createModelPreview reads the header too.
   const unpreviewed = files.filter(
     (file) =>
       file.kind === "model" &&
       file.status === "ready" &&
-      file.extension === "stl" &&
+      ((file.extension === "stl" && file.bytes > MAX_STL_PREVIEW_BYTES) ||
+        alwaysNeedsPreview(file.extension)) &&
       !file.preview_object_key &&
-      file.bytes > MAX_STL_PREVIEW_BYTES &&
       storedKeys.has(file.object_key),
   );
   let modelPreviewFailures = 0;

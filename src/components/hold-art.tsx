@@ -1,15 +1,18 @@
 "use client";
 
-import { previewSource, type Hold } from "@/features/holds/types";
+import { canPreview, previewSource, type Hold } from "@/features/holds/types";
 import { FileBox } from "lucide-react";
 import { StlPreview } from "@/features/holds/stl-preview";
 import { StlViewer } from "@/features/holds/stl-viewer";
 import { PhotoImage } from "./photo-image";
 
-// The model file the browser can render, if any.
+// The model file the browser can render, if any: an STL first, then a
+// 3MF through its STL copy.
 export function previewModel(hold: Hold) {
-  return hold.files.find(
-    (file) => file.extension.toLowerCase() === "stl" && file.url,
+  return (
+    hold.files.find(
+      (file) => file.extension.toLowerCase() === "stl" && canPreview(file),
+    ) ?? hold.files.find(canPreview)
   );
 }
 
