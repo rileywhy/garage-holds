@@ -5,9 +5,11 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { Parameters, Preview } from "./api";
 import {
   MAX_CUSTOM_HOLES,
+  MIN_HOLE_SEAT,
   footprintBox,
   formatHoles,
   holeDiameters,
+  onBack,
   parseHoles,
   type CustomHole,
 } from "./custom-mounting";
@@ -19,6 +21,8 @@ const MAX_HEIGHT = 320; // px
 // The hold seen from the front, as it hangs on the wall, shaded lighter the
 // further it stands off the wall. Click the hold to add a screw, drag a
 // hole to move it; each hole's kind, place and depth are in the list below.
+// A click off the hold adds nothing, and a hole let go off the hold goes
+// back where it was: the generator refuses a hole that misses the back.
 export function CustomMountingEditor({
   preview,
   parameters,
@@ -162,7 +166,7 @@ export function CustomMountingEditor({
 
   if (!frame) return null;
   const selectedHole = holes[selected];
-  const seat = Number(parameters.seat_depth) || 6;
+  const seat = Math.max(MIN_HOLE_SEAT, Number(parameters.seat_depth) || 6);
   return (
     <div className="lab-mount">
       <canvas
@@ -179,7 +183,11 @@ export function CustomMountingEditor({
             setSelected(index);
             setDragging({ index, holes });
             event.currentTarget.setPointerCapture(event.pointerId);
-          } else if (holes.length < MAX_CUSTOM_HOLES) {
+          } else if (
+            holes.length < MAX_CUSTOM_HOLES &&
+            preview &&
+            onBack(preview, x, y)
+          ) {
             const kind = selectedHole?.bolt === false ? selectedHole : null;
             setSelected(holes.length);
             commit([...holes, { bolt: false, x, y, seat: kind?.seat ?? seat }]);
@@ -198,7 +206,9 @@ export function CustomMountingEditor({
         onPointerUp={() => {
           if (!dragging) return;
           const moved = dragging.holes;
+          const hole = moved[dragging.index];
           setDragging(null);
+          if (preview && !onBack(preview, hole.x, hole.y)) return;
           commit(moved);
         }}
         onPointerCancel={() => setDragging(null)}
@@ -241,7 +251,7 @@ export function CustomMountingEditor({
               label="Depth"
               hole={index}
               value={hole.seat}
-              min={0}
+              min={MIN_HOLE_SEAT}
               max={Math.min(MAX_SEAT, Math.ceil(frame.maxZ))}
               onCommit={(value) => update(index, { seat: value })}
             />

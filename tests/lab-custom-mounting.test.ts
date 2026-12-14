@@ -1,8 +1,10 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  MIN_HOLE_SEAT,
   customMountingOn,
   formatHoles,
+  onBack,
   parseHoles,
   seedHoles,
 } from "../src/features/hold-lab/custom-mounting";
@@ -82,4 +84,40 @@ test("a link carries a dozen hand-placed holes", () => {
     custom_holes: "",
   });
   assert.equal(link?.parameters.custom_holes, twelve);
+});
+
+test("a hole starts only on the hold's flat back", () => {
+  // A 20 mm square back on the wall, with a sloping face above it that
+  // overhangs to x = 30.
+  const preview = {
+    vertices: [
+      [-10, -10, 0],
+      [10, -10, 0],
+      [10, 10, 0],
+      [-10, 10, 0],
+      [30, 0, 15],
+    ],
+    faces: [
+      [0, 1, 2],
+      [0, 2, 3],
+      [1, 4, 2],
+    ],
+  };
+  assert.equal(onBack(preview, 0, 0), true);
+  assert.equal(onBack(preview, 9.9, -9.9), true);
+  assert.equal(onBack(preview, 20, 0), false);
+  assert.equal(onBack(preview, 0, 15), false);
+  // Nothing on the wall to tell by: the generator decides.
+  assert.equal(onBack({ ...preview, faces: [[1, 4, 2]] }, 50, 50), true);
+});
+
+test("seeded holes start no shallower than the floor", () => {
+  const preview = {
+    vertices: [[0, 0, 0]],
+    screws: [[1, 2]] as [number, number][],
+  };
+  assert.equal(MIN_HOLE_SEAT, 2);
+  assert.deepEqual(seedHoles(preview, { seat_depth: 0.5 }), [
+    { bolt: false, x: 1, y: 2, seat: 2 },
+  ]);
 });

@@ -710,7 +710,9 @@ export function HoldLab({
                       <input
                         type="checkbox"
                         checked={custom}
-                        disabled={!screws}
+                        // The holes start from the preview on screen;
+                        // without one there is nothing to place them on.
+                        disabled={!screws || (!custom && !preview)}
                         onChange={(e) =>
                           edit((p) => ({
                             ...p,

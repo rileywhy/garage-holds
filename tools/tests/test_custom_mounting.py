@@ -58,6 +58,16 @@ class TextTests(unittest.TestCase):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, words):
                 cm.parse(text)
 
+    def test_a_depth_under_the_floor_is_raised_to_it(self):
+        # A recess starting at the wall leaves the head nothing to pull on.
+        self.assertEqual(cm.MIN_SEAT, 2.0)
+        self.assertEqual(cm.parse("s,1,2,0;b,1,2,1.5;s,1,2,2.5"), [
+            (False, 1.0, 2.0, 2.0),
+            (True, 1.0, 2.0, 2.0),
+            (False, 1.0, 2.0, 2.5),
+        ])
+        self.assertEqual(cm.split({cm.KEY: "s,1,2,0"})[1], "s,1,2,2")
+
     def test_split_keeps_other_settings(self):
         values, holes = cm.split({"width": 4, cm.KEY: "s,1.04,2,3"})
         self.assertEqual(values, {"width": 4})
@@ -129,6 +139,22 @@ class LabTests(unittest.TestCase):
         self.assertTrue(model.mesh.is_watertight)
         back = _solid(model.mesh).slice(0.5).to_polygons()
         self.assertFalse(_inside((-50, 6), back))
+
+    def test_a_hole_deeper_than_the_hold_is_named_as_too_deep(self):
+        module = api("sloper")
+        values, _ = cm.split(schema(module)["defaults"])
+        p = parse(module, values)
+        thick = float(module.cached_model(p, "preview", "").mesh.bounds[1, 2])
+        fine = module.cached_model(p, "preview", "s,0,0,10")
+        self.assertEqual(fine.custom_mounting["notes"], [])
+        # Deeper than the sloper stands at its middle, and wholly above it:
+        # both too deep, neither a breakout through the side.
+        for seat in (thick - 8, thick + 10):
+            with self.subTest(seat=seat):
+                model = module.cached_model(p, "preview", f"s,0,0,{seat:g}")
+                notes = model.custom_mounting["notes"]
+                self.assertEqual(len(notes), 1, notes)
+                self.assertIn("hole 1 is deeper than the hold is thick there", notes[0])
 
     def test_bolts_and_depths_are_drilled_as_asked(self):
         module = api("pinch")
