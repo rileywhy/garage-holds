@@ -118,13 +118,33 @@ export function holeDiameters(parameters: Parameters, hole: CustomHole) {
 
 // Whether (x, y) lies on the hold's flat back, the only place a hole may
 // start: on one of the triangles lying on the wall. A mesh with none
-// (nothing to tell by) lets the generator decide.
+// (nothing to tell by) lets the generator decide. The preview is already
+// drilled, so the back has a gap where each placed hole comes through;
+// those openings (centre and radius) count as back too, or a hole nudged
+// less than its own width would land in its own gap and snap back.
 const ON_WALL = 0.25; // mm off the back that still counts as on it
+export interface Opening {
+  x: number;
+  y: number;
+  r: number;
+}
+export function openings(
+  parameters: Parameters,
+  holes: CustomHole[],
+): Opening[] {
+  return holes.map((hole) => ({
+    x: hole.x,
+    y: hole.y,
+    r: holeDiameters(parameters, hole).shank / 2 + ON_WALL,
+  }));
+}
 export function onBack(
   preview: Pick<Preview, "vertices" | "faces">,
   x: number,
   y: number,
+  drilled: Opening[] = [],
 ) {
+  if (drilled.some((o) => Math.hypot(o.x - x, o.y - y) <= o.r)) return true;
   const v = preview.vertices;
   let wall = Infinity;
   for (const vertex of v) wall = Math.min(wall, vertex[2]);
