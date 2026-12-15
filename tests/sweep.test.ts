@@ -4,6 +4,7 @@ import {
   ABANDONED_AFTER_MS,
   isAbandonedDraft,
   MAX_MODEL_PREVIEWS_PER_SWEEP,
+  nightlyBatch,
   orphanedObjects,
   sweep,
 } from "../src/features/uploads/lifecycle";
@@ -245,4 +246,20 @@ test("one sweep makes only a few preview copies; the rest wait a night", async (
   const report = await sweep(admin, store, { now });
   assert.equal(asked.length, MAX_MODEL_PREVIEWS_PER_SWEEP);
   assert.equal(report.modelPreviews, MAX_MODEL_PREVIEWS_PER_SWEEP);
+});
+
+test("nightly batches move along, so failing files cannot block the rest", () => {
+  const items = Array.from({ length: 12 }, (_, index) => ({
+    id: `f${String(index).padStart(2, "0")}`,
+  }));
+  const day = 86_400_000;
+  const seen = new Set<string>();
+  for (let night = 0; night < 3; night += 1)
+    for (const item of nightlyBatch(items, new Date(night * day), 5))
+      seen.add(item.id);
+  assert.equal(seen.size, 12);
+  assert.equal(nightlyBatch(items, new Date(0), 5).length, 5);
+  assert.deepEqual(nightlyBatch(items.slice(0, 3), new Date(day), 5), [
+    ...items.slice(0, 3),
+  ]);
 });

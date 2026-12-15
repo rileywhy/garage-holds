@@ -29,8 +29,10 @@ MIN_TARGET_TRIANGLES = 1_000
 # seen (first good hold.3mf) has 84 MB of model XML.
 MAX_3MF_MODEL_BYTES = 200 * 1024 * 1024
 # Triangles a 3MF may hold, and place counting every instance, so the
-# copy fits the function's 1024 MB (measure peak memory before raising it).
-MAX_3MF_TRIANGLES = 2_000_000
+# copy fits the function's 1024 MB: 1.31M peaked at 871 MB and first good
+# hold's 931k at 660 MB (Windows working set, December 2026). Measure
+# before raising it.
+MAX_3MF_TRIANGLES = 1_200_000
 MAX_3MF_DEPTH = 16
 
 CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"

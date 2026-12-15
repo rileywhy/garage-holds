@@ -56,7 +56,12 @@ export function HoldVisual({
     <div className="image-placeholder no-photo-visual">
       <FileBox size={32} aria-hidden="true" />
       <span>No photo yet</span>
-      <small>Model files available · STL needed for a preview</small>
+      <small>
+        Model files available ·{" "}
+        {hold.files.some((file) => file.extension.toLowerCase() === "3mf")
+          ? "3D preview not made yet"
+          : "STL needed for a preview"}
+      </small>
     </div>
   );
 }
