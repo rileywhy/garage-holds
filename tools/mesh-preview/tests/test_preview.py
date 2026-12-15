@@ -25,6 +25,42 @@ def big_stl(subdivisions=6):
     return trimesh.creation.icosphere(subdivisions=subdivisions).export(file_type="stl")
 
 
+CORE = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+PRODUCTION = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+
+
+def object_xml(object_id, mesh, kind="model"):
+    vertices = "".join(f'<vertex x="{x}" y="{y}" z="{z}"/>' for x, y, z in mesh.vertices)
+    triangles = "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in mesh.faces)
+    return (
+        f'<object id="{object_id}" type="{kind}"><mesh><vertices>{vertices}</vertices>'
+        f"<triangles>{triangles}</triangles></mesh></object>"
+    )
+
+
+def model_xml(resources, build):
+    return (
+        f'<?xml version="1.0" encoding="UTF-8"?><model unit="millimeter" xmlns="{CORE}" '
+        f'xmlns:p="{PRODUCTION}"><resources>{resources}</resources><build>{build}</build></model>'
+    )
+
+
+def make_3mf(parts):
+    """A 3MF zip holding the given parts, written by hand as slicers do."""
+    out = io.BytesIO()
+    with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(
+            "_rels/.rels",
+            '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns='
+            '"http://schemas.openxmlformats.org/package/2006/relationships">'
+            '<Relationship Target="/3D/3dmodel.model" Id="rel0" Type='
+            '"http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"/></Relationships>',
+        )
+        for name, text in parts.items():
+            archive.writestr(name, text)
+    return out.getvalue()
+
+
 class DecimateTests(unittest.TestCase):
     def test_simplifies_to_the_target_and_stays_closed(self):
         source = big_stl(6)
@@ -40,36 +76,93 @@ class DecimateTests(unittest.TestCase):
         self.assertLess(len(copy), len(source) / 3)
 
     def test_a_3mf_becomes_one_binary_stl_of_all_its_objects(self):
-        scene = trimesh.Scene()
-        scene.add_geometry(trimesh.creation.icosphere(subdivisions=3), node_name="a")
-        scene.add_geometry(
-            trimesh.creation.box(extents=(1, 1, 1)),
-            node_name="b",
-            transform=trimesh.transformations.translation_matrix((5, 0, 0)),
+        # Two build items in one part: a sphere at the origin and a box
+        # 5 mm along x.
+        sphere = trimesh.creation.icosphere(subdivisions=3)
+        box = trimesh.creation.box(extents=(1, 1, 1))
+        root = model_xml(
+            object_xml("1", sphere) + object_xml("2", box),
+            '<item objectid="1"/><item objectid="2" transform="1 0 0 0 1 0 0 0 1 5 0 0"/>',
         )
-        source = scene.export(file_type="3mf")
-        self.assertEqual(source[:2], b"PK")
+        source = make_3mf({"3D/3dmodel.model": root})
         copy, count = simplify_stl(source, 150_000)
         self.assertEqual(count, 1280 + 12)
         self.assertEqual(len(copy), 84 + 50 * count)
         mesh = trimesh.load(io.BytesIO(copy), file_type="stl")
-        # Both objects keep their placement: the sphere at the origin, the
-        # box 5 mm along x.
         self.assertAlmostEqual(mesh.bounds[0][0], -1.0, delta=0.05)
         self.assertAlmostEqual(mesh.bounds[1][0], 5.5, delta=0.05)
 
-    def test_a_broken_or_oversized_3mf_is_refused_cleanly(self):
+    def test_a_bambu_project_draws_its_part_once_without_negative_parts(self):
+        # Bambu and Orca keep meshes in a second part reached through
+        # p:path, with negative parts as type "other" instanced several
+        # times. Only the hold itself is drawn, once, rotated and scaled
+        # as the component says (3MF transforms are row-vector matrices).
+        hold = trimesh.creation.box(extents=(10, 20, 30))
+        cylinder = trimesh.creation.cylinder(radius=1, height=50, sections=16)
+        objects = model_xml(
+            object_xml("1", hold) + object_xml("2", cylinder, kind="other"),
+            "",
+        )
+        components = "".join(
+            f'<component p:path="/3D/Objects/object_1.model" objectid="2" transform="1 0 0 0 1 0 0 0 1 {x} 0 0"/>'
+            for x in (1, 2, 3, 4, 5, 6)
+        )
+        root = model_xml(
+            '<object id="3" type="model"><components>'
+            # A quarter turn about z that stretches unevenly: x goes to 2y
+            # and y to -3x, so a transposed reading would give other extents.
+            '<component p:path="/3D/Objects/object_1.model" objectid="1" transform="0 2 0 -3 0 0 0 0 1 0 0 0"/>'
+            f"{components}</components></object>",
+            '<item objectid="3" transform="1 0 0 0 1 0 0 0 1 100 100 15"/>',
+        )
+        source = make_3mf(
+            {"3D/3dmodel.model": root, "3D/Objects/object_1.model": objects}
+        )
+        mesh = decimate.load_3mf(source)
+        self.assertEqual(len(mesh.faces), 12)
+        for got, want in zip(mesh.extents, (60, 20, 30)):
+            self.assertAlmostEqual(got, want, places=6)
+        for got, want in zip(mesh.bounds.mean(axis=0), (100, 100, 15)):
+            self.assertAlmostEqual(got, want, places=6)
+
+    def test_a_broken_oversized_or_overfull_3mf_is_refused_cleanly(self):
         with self.assertRaises(ValueError):
-            simplify_stl(b"PK not really a zip")
-        empty = io.BytesIO()
-        with zipfile.ZipFile(empty, "w") as archive:
-            archive.writestr("3D/3dmodel.model", "<model/>")
+            simplify_stl(b"PK not really a zip")
         with self.assertRaises(ValueError):
-            simplify_stl(empty.getvalue())
-        with mock.patch.object(decimate, "MAX_3MF_UNPACKED_BYTES", 1):
+            simplify_stl(make_3mf({"3D/3dmodel.model": "<model/>"}))
+        with self.assertRaises(ValueError):
+            simplify_stl(make_3mf({"3D/3dmodel.model": "<model"}))
+        missing = model_xml(
+            '<object id="1"><components><component p:path="/3D/x.model" objectid="1"/></components></object>',
+            '<item objectid="1"/>',
+        )
+        with self.assertRaises(ValueError):
+            simplify_stl(make_3mf({"3D/3dmodel.model": missing}))
+        # A component that contains itself would recurse forever.
+        loop = model_xml(
+            '<object id="1"><components><component objectid="1"/></components></object>',
+            '<item objectid="1"/>',
+        )
+        with self.assertRaises(ValueError):
+            simplify_stl(make_3mf({"3D/3dmodel.model": loop}))
+
+        box = trimesh.creation.box(extents=(1, 1, 1))
+        fine = make_3mf(
+            {"3D/3dmodel.model": model_xml(object_xml("1", box), '<item objectid="1"/>')}
+        )
+        with mock.patch.object(decimate, "MAX_3MF_MODEL_BYTES", 100):
             with self.assertRaises(ValueError) as caught:
-                simplify_stl(empty.getvalue())
+                simplify_stl(fine)
             self.assertIn("too large", str(caught.exception))
+        # The budget counts every placed instance, not just stored triangles.
+        many = model_xml(
+            object_xml("1", box),
+            '<item objectid="1"/>' * 3,
+        )
+        with mock.patch.object(decimate, "MAX_3MF_TRIANGLES", 30):
+            with self.assertRaises(ValueError) as caught:
+                simplify_stl(make_3mf({"3D/3dmodel.model": many}))
+            self.assertIn("too many triangles", str(caught.exception))
 
     def test_a_small_mesh_is_kept_and_an_empty_one_refused(self):
         source = big_stl(3)

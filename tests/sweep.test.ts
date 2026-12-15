@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {
   ABANDONED_AFTER_MS,
   isAbandonedDraft,
+  MAX_MODEL_PREVIEWS_PER_SWEEP,
   orphanedObjects,
   sweep,
 } from "../src/features/uploads/lifecycle";
@@ -206,4 +207,42 @@ test("a big STL or any 3MF with no preview copy gets one from the sweep, and a f
   } finally {
     console.error = quiet;
   }
+});
+
+test("one sweep makes only a few preview copies; the rest wait a night", async () => {
+  const names = Array.from(
+    { length: MAX_MODEL_PREVIEWS_PER_SWEEP + 3 },
+    (_, index) => `plate${index}.3mf`,
+  );
+  const admin = fakeAdmin({
+    designs: [],
+    phone_sessions: [],
+    design_files: names.map((name, index) => ({
+      id: `m${index}`,
+      object_key: `designs/d/${name}`,
+      kind: "model",
+      extension: "3mf",
+      status: "ready",
+      name,
+      bytes: 2000,
+      preview_object_key: null,
+    })),
+    phone_photos: [],
+  });
+  const asked: string[] = [];
+  const store = {
+    listObjects: async (prefix: string) =>
+      prefix === OBJECT_KEY_PREFIX
+        ? names.map((name) => ({ key: `designs/d/${name}`, lastModified: old }))
+        : [],
+    deleteObject: async () => {},
+    createPhotoSizes: async () => null,
+    createModelPreview: async (file: { object_key: string }) => {
+      asked.push(file.object_key);
+      return file.object_key.replace(/\.3mf$/, "-preview.stl");
+    },
+  };
+  const report = await sweep(admin, store, { now });
+  assert.equal(asked.length, MAX_MODEL_PREVIEWS_PER_SWEEP);
+  assert.equal(report.modelPreviews, MAX_MODEL_PREVIEWS_PER_SWEEP);
 });

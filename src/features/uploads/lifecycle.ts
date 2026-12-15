@@ -9,6 +9,9 @@ import {
 import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
 import { alwaysNeedsPreview } from "./model-preview";
 
+// Preview copies one sweep makes at most (see below).
+export const MAX_MODEL_PREVIEWS_PER_SWEEP = 5;
+
 // The storage sweep: reconciles the database with the bucket. Three things
 // can be left behind by an upload that never finished: a draft whose files
 // never arrived, a phone session whose photos were never attached, and an
@@ -217,15 +220,19 @@ export async function sweep(
   // Preview copies for big STLs and for 3MFs that have none: a publish
   // whose copy failed or timed out, or a model from before copies existed.
   // The size check is the cheap one; createModelPreview reads the header too.
-  const unpreviewed = files.filter(
-    (file) =>
-      file.kind === "model" &&
-      file.status === "ready" &&
-      ((file.extension === "stl" && file.bytes > MAX_STL_PREVIEW_BYTES) ||
-        alwaysNeedsPreview(file.extension)) &&
-      !file.preview_object_key &&
-      storedKeys.has(file.object_key),
-  );
+  // Each copy can take most of a minute, one after another, so a run makes
+  // only a few and the rest wait for the next night.
+  const unpreviewed = files
+    .filter(
+      (file) =>
+        file.kind === "model" &&
+        file.status === "ready" &&
+        ((file.extension === "stl" && file.bytes > MAX_STL_PREVIEW_BYTES) ||
+          alwaysNeedsPreview(file.extension)) &&
+        !file.preview_object_key &&
+        storedKeys.has(file.object_key),
+    )
+    .slice(0, MAX_MODEL_PREVIEWS_PER_SWEEP);
   let modelPreviewFailures = 0;
   if (!dryRun)
     for (const file of unpreviewed)

@@ -11,6 +11,8 @@ merged into one binary STL, simplified the same way when big.
 
 import io
 import zipfile
+from array import array
+from xml.parsers import expat
 
 import fast_simplification
 import numpy as np
@@ -22,10 +24,26 @@ DEFAULT_TARGET_TRIANGLES = 150_000
 MAX_TARGET_TRIANGLES = 400_000
 MIN_TARGET_TRIANGLES = 1_000
 
-# A 3MF is a zip of XML, so a small upload can unpack to far more than the
-# function's memory: refuse it from the zip's directory before parsing.
-# Real slicer projects of holds unpack to under 100 MB.
-MAX_3MF_UNPACKED_BYTES = 400 * 1024 * 1024
+# A 3MF is a zip of XML. Its model parts are refused past this size from
+# the zip's directory, before any parsing; the largest real hold project
+# seen (first good hold.3mf) has 84 MB of model XML.
+MAX_3MF_MODEL_BYTES = 200 * 1024 * 1024
+# Triangles a 3MF may hold, and place counting every instance, so the
+# copy fits the function's 1024 MB (measure peak memory before raising it).
+MAX_3MF_TRIANGLES = 2_000_000
+MAX_3MF_DEPTH = 16
+
+CORE_NS = "http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
+PRODUCTION_NS = "http://schemas.microsoft.com/3dmanufacturing/production/2015/06"
+START_PART_TYPE = "http://schemas.microsoft.com/3dmanufacturing/2013/01/3dmodel"
+UNIT_MM = {
+    "micron": 0.001,
+    "millimeter": 1.0,
+    "centimeter": 10.0,
+    "inch": 25.4,
+    "foot": 304.8,
+    "meter": 1000.0,
+}
 
 
 def load_stl(data: bytes) -> trimesh.Trimesh:
@@ -36,22 +54,172 @@ def load_stl(data: bytes) -> trimesh.Trimesh:
     return loaded
 
 
-def load_3mf(data: bytes) -> trimesh.Trimesh:
-    """Every object in a 3MF merged into one mesh, placed as built."""
+class _Part:
+    """The objects of one 3MF model part, read with expat into flat arrays
+    (trimesh's reader builds an element tree, needs lxml and networkx, and
+    on Bambu and Orca projects multiplies the triangles of parts that share
+    a file)."""
+
+    def __init__(self, data: bytes):
+        self.objects = {}
+        self.build = []
+        self.unit = "millimeter"
+        self.triangles = 0
+        current = None
+
+        def start(name, attrs):
+            nonlocal current
+            ns, _, tag = name.rpartition(" ")
+            if ns != CORE_NS:
+                return
+            if tag == "vertex" and current is not None:
+                current["vertices"].extend(
+                    (float(attrs["x"]), float(attrs["y"]), float(attrs["z"]))
+                )
+            elif tag == "triangle" and current is not None:
+                current["faces"].extend(
+                    (int(attrs["v1"]), int(attrs["v2"]), int(attrs["v3"]))
+                )
+                self.triangles += 1
+                if self.triangles > MAX_3MF_TRIANGLES:
+                    raise ValueError("This 3MF has too many triangles to preview.")
+            elif tag == "object":
+                current = {
+                    "type": attrs.get("type", "model"),
+                    "vertices": array("d"),
+                    "faces": array("q"),
+                    "components": [],
+                }
+                self.objects[attrs["id"]] = current
+            elif tag == "component" and current is not None:
+                current["components"].append(_reference(attrs))
+            elif tag == "item":
+                self.build.append(_reference(attrs))
+            elif tag == "model":
+                self.unit = attrs.get("unit", "millimeter")
+
+        def end(name):
+            nonlocal current
+            if name == f"{CORE_NS} object":
+                current = None
+
+        parser = expat.ParserCreate(namespace_separator=" ")
+        parser.StartElementHandler = start
+        parser.EndElementHandler = end
+        try:
+            parser.Parse(data, True)
+        except (expat.ExpatError, KeyError, ValueError) as error:
+            if "too many triangles" in str(error):
+                raise
+            raise ValueError(f"This 3MF could not be read: {error!r}") from error
+
+
+def _reference(attrs):
+    """(part path or None, object id, 4x4 transform) of a component or item."""
+    values = attrs.get("transform")
+    transform = np.eye(4)
+    if values:
+        m = [float(value) for value in values.split()]
+        if len(m) != 12:
+            raise ValueError("This 3MF has a malformed transform.")
+        # 3MF rows are m00 m01 m02 / m10 .. / m20 .. / m30 m31 m32 for a row
+        # vector times the matrix; transposed here for column vectors.
+        transform[:3, :3] = np.array(m[:9]).reshape(3, 3).T
+        transform[:3, 3] = m[9:]
+    path = attrs.get(f"{PRODUCTION_NS} path")
+    return (path.lstrip("/") if path else None, attrs["objectid"], transform)
+
+
+def _start_part(archive: zipfile.ZipFile) -> str:
+    """The root model part named by _rels/.rels, or the usual one."""
     try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            unpacked = sum(entry.file_size for entry in archive.infolist())
+        rels = archive.read("_rels/.rels")
+    except KeyError:
+        return "3D/3dmodel.model"
+    found = []
+
+    def start(name, attrs):
+        if name.endswith(" Relationship") and attrs.get("Type") == START_PART_TYPE:
+            found.append(attrs.get("Target", "").lstrip("/"))
+
+    parser = expat.ParserCreate(namespace_separator=" ")
+    parser.StartElementHandler = start
+    try:
+        parser.Parse(rels, True)
+    except expat.ExpatError as error:
+        raise ValueError("This 3MF has an unreadable _rels/.rels.") from error
+    return found[0] if found else "3D/3dmodel.model"
+
+
+def load_3mf(data: bytes) -> trimesh.Trimesh:
+    """The printed objects of a 3MF merged into one mesh, placed as built.
+
+    Only objects of type "model" are drawn: Bambu and Orca store negative
+    parts and modifiers as type "other", and support blockers or enforcers
+    are not part of the hold. Components are followed into other model
+    parts (the production extension's p:path).
+    """
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data))
     except zipfile.BadZipFile as error:
         raise ValueError("This 3MF is not a readable zip.") from error
-    if unpacked > MAX_3MF_UNPACKED_BYTES:
-        raise ValueError("This 3MF is too large to preview.")
-    try:
-        loaded = trimesh.load(io.BytesIO(data), file_type="3mf", force="mesh")
-    except Exception as error:  # trimesh raises many kinds on a bad 3MF
-        raise ValueError(f"This 3MF could not be read: {error}") from error
-    if not isinstance(loaded, trimesh.Trimesh) or len(loaded.faces) == 0:
+    with archive:
+        names = {entry.filename: entry for entry in archive.infolist()}
+        model_bytes = sum(
+            entry.file_size
+            for name, entry in names.items()
+            if name.lower().endswith(".model")
+        )
+        if model_bytes > MAX_3MF_MODEL_BYTES:
+            raise ValueError("This 3MF is too large to preview.")
+        root = _start_part(archive)
+        parts = {}
+        triangles_read = 0
+
+        def part(path):
+            nonlocal triangles_read
+            if path not in parts:
+                if path not in names:
+                    raise ValueError(f"This 3MF is missing its part {path}.")
+                parts[path] = _Part(archive.read(path))
+                triangles_read += parts[path].triangles
+                if triangles_read > MAX_3MF_TRIANGLES:
+                    raise ValueError("This 3MF has too many triangles to preview.")
+            return parts[path]
+
+        top = part(root)
+        vertices, faces = [], []
+        placed = 0
+        offset = 0
+
+        def place(path, object_id, transform, depth):
+            nonlocal placed, offset
+            if depth > MAX_3MF_DEPTH:
+                raise ValueError("This 3MF nests its components too deeply.")
+            found = part(path).objects.get(object_id)
+            if found is None:
+                raise ValueError(f"This 3MF refers to a missing object {object_id}.")
+            for child_path, child_id, child in found["components"]:
+                place(child_path or path, child_id, transform @ child, depth + 1)
+            if found["type"] != "model" or not found["faces"]:
+                return
+            local = np.frombuffer(found["vertices"], dtype=np.float64).reshape(-1, 3)
+            triangles = np.frombuffer(found["faces"], dtype=np.int64).reshape(-1, 3)
+            if triangles.min() < 0 or triangles.max() >= len(local):
+                raise ValueError("This 3MF has a triangle with a missing vertex.")
+            placed += len(triangles)
+            if placed > MAX_3MF_TRIANGLES:
+                raise ValueError("This 3MF has too many triangles to preview.")
+            vertices.append(local @ transform[:3, :3].T + transform[:3, 3])
+            faces.append(triangles + offset)
+            offset += len(local)
+
+        for path, object_id, transform in top.build:
+            place(path or root, object_id, transform, 0)
+    if not faces:
         raise ValueError("This 3MF has no usable triangles.")
-    return loaded
+    scale = UNIT_MM.get(top.unit, 1.0)
+    return trimesh.Trimesh(np.concatenate(vertices) * scale, np.concatenate(faces))
 
 
 def load_model(data: bytes) -> trimesh.Trimesh:
