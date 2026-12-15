@@ -5,6 +5,7 @@ import {
   customMountingOn,
   formatHoles,
   onBack,
+  openings,
   parseHoles,
   seedHoles,
 } from "../src/features/hold-lab/custom-mounting";
@@ -120,4 +121,44 @@ test("seeded holes start no shallower than the floor", () => {
   assert.deepEqual(seedHoles(preview, { seat_depth: 0.5 }), [
     { bolt: false, x: 1, y: 2, seat: 2 },
   ]);
+});
+
+test("a hole nudged within its own opening stays on the back", () => {
+  // A 20 mm square back with a screw's opening drilled out of its middle:
+  // no back triangle covers the centre.
+  const preview = {
+    vertices: [
+      [-10, -10, 0],
+      [10, -10, 0],
+      [10, 10, 0],
+      [-10, 10, 0],
+      [-3, -3, 0],
+      [3, -3, 0],
+      [3, 3, 0],
+      [-3, 3, 0],
+    ],
+    faces: [
+      [0, 1, 5],
+      [0, 5, 4],
+      [1, 2, 6],
+      [1, 6, 5],
+      [2, 3, 7],
+      [2, 7, 6],
+      [3, 0, 4],
+      [3, 4, 7],
+    ],
+  };
+  assert.equal(onBack(preview, 1, 1), false);
+  const drilled = openings({ shank_diameter: 5 }, [
+    { bolt: false, x: 0, y: 0, seat: 6 },
+  ]);
+  assert.equal(onBack(preview, 1, 1, drilled), true);
+  assert.equal(onBack(preview, 2.5, 0, drilled), true);
+  // Off the hold is still off the hold.
+  assert.equal(onBack(preview, 15, 0, drilled), false);
+  // A bolt's opening is wider.
+  const bolt = openings({ bolt_diameter: 10 }, [
+    { bolt: true, x: 0, y: 0, seat: 12 },
+  ]);
+  assert.ok(bolt[0].r > 5);
 });
