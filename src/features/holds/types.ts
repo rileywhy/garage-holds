@@ -45,6 +45,15 @@ export function previewSource(file: ModelFile) {
   return file.previewUrl || file.url;
 }
 
+// Whether the browser can draw this file: an STL, or any other model (a
+// 3MF) once the server has made its STL copy. The original of a non-STL
+// is never handed to the STL reader.
+export function canPreview(file: ModelFile) {
+  return file.extension.toLowerCase() === "stl"
+    ? Boolean(file.url)
+    : Boolean(file.previewUrl);
+}
+
 export interface Photo {
   id: string;
   // The original, for cropping and as a fallback.

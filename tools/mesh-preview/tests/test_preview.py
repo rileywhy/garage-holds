@@ -6,6 +6,8 @@ import os
 import sys
 import threading
 import unittest
+import zipfile
+from unittest import mock
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -13,6 +15,7 @@ from pathlib import Path
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import decimate
 from decimate import simplify_stl
 from serve_api import load_handler
 
@@ -35,6 +38,38 @@ class DecimateTests(unittest.TestCase):
         for extent in mesh.extents:
             self.assertAlmostEqual(extent, 2.0, delta=0.05)
         self.assertLess(len(copy), len(source) / 3)
+
+    def test_a_3mf_becomes_one_binary_stl_of_all_its_objects(self):
+        scene = trimesh.Scene()
+        scene.add_geometry(trimesh.creation.icosphere(subdivisions=3), node_name="a")
+        scene.add_geometry(
+            trimesh.creation.box(extents=(1, 1, 1)),
+            node_name="b",
+            transform=trimesh.transformations.translation_matrix((5, 0, 0)),
+        )
+        source = scene.export(file_type="3mf")
+        self.assertEqual(source[:2], b"PK")
+        copy, count = simplify_stl(source, 150_000)
+        self.assertEqual(count, 1280 + 12)
+        self.assertEqual(len(copy), 84 + 50 * count)
+        mesh = trimesh.load(io.BytesIO(copy), file_type="stl")
+        # Both objects keep their placement: the sphere at the origin, the
+        # box 5 mm along x.
+        self.assertAlmostEqual(mesh.bounds[0][0], -1.0, delta=0.05)
+        self.assertAlmostEqual(mesh.bounds[1][0], 5.5, delta=0.05)
+
+    def test_a_broken_or_oversized_3mf_is_refused_cleanly(self):
+        with self.assertRaises(ValueError):
+            simplify_stl(b"PK not really a zip")
+        empty = io.BytesIO()
+        with zipfile.ZipFile(empty, "w") as archive:
+            archive.writestr("3D/3dmodel.model", "<model/>")
+        with self.assertRaises(ValueError):
+            simplify_stl(empty.getvalue())
+        with mock.patch.object(decimate, "MAX_3MF_UNPACKED_BYTES", 1):
+            with self.assertRaises(ValueError) as caught:
+                simplify_stl(empty.getvalue())
+            self.assertIn("too large", str(caught.exception))
 
     def test_a_small_mesh_is_kept_and_an_empty_one_refused(self):
         source = big_stl(3)

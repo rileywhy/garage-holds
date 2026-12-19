@@ -2,3 +2,6 @@ numpy==2.3.5
 trimesh==5.1.1
 manifold3d==3.5.4
 fast-simplification==0.1.11
+# trimesh's 3MF reader (preview copies of 3MF uploads)
+lxml==6.1.3
+networkx==3.6.1

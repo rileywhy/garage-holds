@@ -232,7 +232,7 @@ export async function finalizeDesign(
     return { errors: ["Your phone photos could not be attached. Try again."] };
   }
 
-  // Big STLs get a simplified copy for the 3D preview, after the response:
+  // Big STLs and 3MFs get an STL copy for the 3D preview, after the response:
   // the function downloads and decimates the model, which must not hold up
   // or fail the publish. A copy that fails here is tried again by the sweep.
   after(async () => {

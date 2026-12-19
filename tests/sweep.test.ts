@@ -116,7 +116,7 @@ test("a photo whose sizes cannot be made is counted and logged, not fatal", asyn
   }
 });
 
-test("a big model with no preview copy gets one from the sweep, and a failure is counted", async () => {
+test("a big STL or any 3MF with no preview copy gets one from the sweep, and a failure is counted", async () => {
   const big = 30 * 1024 * 1024;
   const admin = fakeAdmin({
     designs: [],
@@ -162,6 +162,16 @@ test("a big model with no preview copy gets one from the sweep, and a failure is
         bytes: big,
         preview_object_key: null,
       },
+      {
+        id: "m5",
+        object_key: "designs/d/plate.3mf",
+        kind: "model",
+        extension: "3mf",
+        status: "ready",
+        name: "plate.3mf",
+        bytes: 2000,
+        preview_object_key: null,
+      },
     ],
     phone_photos: [],
   });
@@ -169,25 +179,29 @@ test("a big model with no preview copy gets one from the sweep, and a failure is
   const store = {
     listObjects: async (prefix: string) =>
       prefix === OBJECT_KEY_PREFIX
-        ? ["big", "done", "small", "bad"].map((name) => ({
-            key: `designs/d/${name}.stl`,
-            lastModified: old,
-          }))
+        ? [
+            ...["big", "done", "small", "bad"].map((name) => `${name}.stl`),
+            "plate.3mf",
+          ].map((name) => ({ key: `designs/d/${name}`, lastModified: old }))
         : [],
     deleteObject: async () => {},
     createPhotoSizes: async () => null,
     createModelPreview: async (file: { object_key: string }) => {
       asked.push(file.object_key);
       if (file.object_key.endsWith("bad.stl")) throw new Error("function down");
-      return file.object_key.replace(/\.stl$/, "-preview.stl");
+      return file.object_key.replace(/\.(stl|3mf)$/, "-preview.stl");
     },
   };
   const quiet = console.error;
   console.error = () => {};
   try {
     const report = await sweep(admin, store, { now });
-    assert.deepEqual(asked, ["designs/d/big.stl", "designs/d/bad.stl"]);
-    assert.equal(report.modelPreviews, 2);
+    assert.deepEqual(asked, [
+      "designs/d/big.stl",
+      "designs/d/bad.stl",
+      "designs/d/plate.3mf",
+    ]);
+    assert.equal(report.modelPreviews, 3);
     assert.equal(report.modelPreviewFailures, 1);
   } finally {
     console.error = quiet;

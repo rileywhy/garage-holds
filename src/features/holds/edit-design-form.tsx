@@ -43,7 +43,7 @@ import { formatBytes } from "./catalog";
 import { readDesignInput } from "./design-form";
 import type { CropRect } from "@/features/uploads/crop";
 import { MAX_PHOTOS, MODEL_EXTENSIONS, validateDesign } from "./validation";
-import type { Hold } from "./types";
+import { canPreview, previewSource, type Hold } from "./types";
 
 // One Save for everything: the details, then any photos waiting in the
 // list, whether chosen from this computer or sent from a phone. Photo
@@ -346,7 +346,7 @@ function ModelSection({ hold, disabled }: { hold: Hold; disabled: boolean }) {
                 {file.orientation !== "x,y,z" ? " · orientation set" : ""}
               </small>
             </span>
-            {file.extension.toLowerCase() === "stl" && file.url && (
+            {canPreview(file) && (
               <button
                 type="button"
                 className="text-button"
@@ -381,7 +381,7 @@ function ModelSection({ hold, disabled }: { hold: Hold; disabled: boolean }) {
       <FieldErrors errors={error ? [error] : []} />
       {open && (
         <OrientationDialog
-          source={{ key: open.id, url: open.url }}
+          source={{ key: open.id, url: previewSource(open) }}
           name={open.name}
           value={open.orientation}
           color={hold.color}

@@ -1,4 +1,4 @@
-"""Preview copies of big STLs on Vercel: one Python function behind
+"""Preview copies of big STLs and of every 3MF on Vercel: one Python function behind
 /api/preview_mesh (RIL-87).
 
 The app calls it after a design publishes, and from the nightly sweep,
