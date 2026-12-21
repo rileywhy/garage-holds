@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import {
   ABANDONED_AFTER_MS,
   isAbandonedDraft,
+  MAX_MODEL_PREVIEWS_PER_SWEEP,
+  nightlyBatch,
   orphanedObjects,
   sweep,
 } from "../src/features/uploads/lifecycle";
@@ -116,7 +118,7 @@ test("a photo whose sizes cannot be made is counted and logged, not fatal", asyn
   }
 });
 
-test("a big model with no preview copy gets one from the sweep, and a failure is counted", async () => {
+test("a big STL or any 3MF with no preview copy gets one from the sweep, and a failure is counted", async () => {
   const big = 30 * 1024 * 1024;
   const admin = fakeAdmin({
     designs: [],
@@ -162,6 +164,16 @@ test("a big model with no preview copy gets one from the sweep, and a failure is
         bytes: big,
         preview_object_key: null,
       },
+      {
+        id: "m5",
+        object_key: "designs/d/plate.3mf",
+        kind: "model",
+        extension: "3mf",
+        status: "ready",
+        name: "plate.3mf",
+        bytes: 2000,
+        preview_object_key: null,
+      },
     ],
     phone_photos: [],
   });
@@ -169,27 +181,85 @@ test("a big model with no preview copy gets one from the sweep, and a failure is
   const store = {
     listObjects: async (prefix: string) =>
       prefix === OBJECT_KEY_PREFIX
-        ? ["big", "done", "small", "bad"].map((name) => ({
-            key: `designs/d/${name}.stl`,
-            lastModified: old,
-          }))
+        ? [
+            ...["big", "done", "small", "bad"].map((name) => `${name}.stl`),
+            "plate.3mf",
+          ].map((name) => ({ key: `designs/d/${name}`, lastModified: old }))
         : [],
     deleteObject: async () => {},
     createPhotoSizes: async () => null,
     createModelPreview: async (file: { object_key: string }) => {
       asked.push(file.object_key);
       if (file.object_key.endsWith("bad.stl")) throw new Error("function down");
-      return file.object_key.replace(/\.stl$/, "-preview.stl");
+      return file.object_key.replace(/\.(stl|3mf)$/, "-preview.stl");
     },
   };
   const quiet = console.error;
   console.error = () => {};
   try {
     const report = await sweep(admin, store, { now });
-    assert.deepEqual(asked, ["designs/d/big.stl", "designs/d/bad.stl"]);
-    assert.equal(report.modelPreviews, 2);
+    assert.deepEqual(asked, [
+      "designs/d/big.stl",
+      "designs/d/bad.stl",
+      "designs/d/plate.3mf",
+    ]);
+    assert.equal(report.modelPreviews, 3);
     assert.equal(report.modelPreviewFailures, 1);
   } finally {
     console.error = quiet;
   }
+});
+
+test("one sweep makes only a few preview copies; the rest wait a night", async () => {
+  const names = Array.from(
+    { length: MAX_MODEL_PREVIEWS_PER_SWEEP + 3 },
+    (_, index) => `plate${index}.3mf`,
+  );
+  const admin = fakeAdmin({
+    designs: [],
+    phone_sessions: [],
+    design_files: names.map((name, index) => ({
+      id: `m${index}`,
+      object_key: `designs/d/${name}`,
+      kind: "model",
+      extension: "3mf",
+      status: "ready",
+      name,
+      bytes: 2000,
+      preview_object_key: null,
+    })),
+    phone_photos: [],
+  });
+  const asked: string[] = [];
+  const store = {
+    listObjects: async (prefix: string) =>
+      prefix === OBJECT_KEY_PREFIX
+        ? names.map((name) => ({ key: `designs/d/${name}`, lastModified: old }))
+        : [],
+    deleteObject: async () => {},
+    createPhotoSizes: async () => null,
+    createModelPreview: async (file: { object_key: string }) => {
+      asked.push(file.object_key);
+      return file.object_key.replace(/\.3mf$/, "-preview.stl");
+    },
+  };
+  const report = await sweep(admin, store, { now });
+  assert.equal(asked.length, MAX_MODEL_PREVIEWS_PER_SWEEP);
+  assert.equal(report.modelPreviews, MAX_MODEL_PREVIEWS_PER_SWEEP);
+});
+
+test("nightly batches move along, so failing files cannot block the rest", () => {
+  const items = Array.from({ length: 12 }, (_, index) => ({
+    id: `f${String(index).padStart(2, "0")}`,
+  }));
+  const day = 86_400_000;
+  const seen = new Set<string>();
+  for (let night = 0; night < 3; night += 1)
+    for (const item of nightlyBatch(items, new Date(night * day), 5))
+      seen.add(item.id);
+  assert.equal(seen.size, 12);
+  assert.equal(nightlyBatch(items, new Date(0), 5).length, 5);
+  assert.deepEqual(nightlyBatch(items.slice(0, 3), new Date(day), 5), [
+    ...items.slice(0, 3),
+  ]);
 });

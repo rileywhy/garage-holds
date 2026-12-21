@@ -7,6 +7,25 @@ import {
   photoObjectKeys,
 } from "@/features/holds/rows";
 import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
+import { alwaysNeedsPreview } from "./model-preview";
+
+// Preview copies one sweep makes at most (see below).
+export const MAX_MODEL_PREVIEWS_PER_SWEEP = 5;
+
+// Up to `size` of `items`, starting further along each day and wrapping, so
+// files that fail every night cannot hold the ones behind them back
+// forever. Sorted by id first, since the database promises no order.
+export function nightlyBatch<T extends { id: string }>(
+  items: T[],
+  now: Date,
+  size: number,
+): T[] {
+  if (items.length <= size) return items;
+  const sorted = [...items].sort((a, b) => (a.id < b.id ? -1 : 1));
+  const day = Math.floor(now.getTime() / 86_400_000);
+  const start = (day * size) % sorted.length;
+  return [...sorted.slice(start), ...sorted.slice(0, start)].slice(0, size);
+}
 
 // The storage sweep: reconciles the database with the bucket. Three things
 // can be left behind by an upload that never finished: a draft whose files
@@ -213,17 +232,23 @@ export async function sweep(
         console.error("sweep: photo sizes failed", { file, error });
       }
 
-  // Simplified copies for big STLs that have none: a publish whose copy
-  // failed or timed out, or a model from before copies existed. The size
-  // check is the cheap one; createModelPreview reads the header too.
-  const unpreviewed = files.filter(
-    (file) =>
-      file.kind === "model" &&
-      file.status === "ready" &&
-      file.extension === "stl" &&
-      !file.preview_object_key &&
-      file.bytes > MAX_STL_PREVIEW_BYTES &&
-      storedKeys.has(file.object_key),
+  // Preview copies for big STLs and for 3MFs that have none: a publish
+  // whose copy failed or timed out, or a model from before copies existed.
+  // The size check is the cheap one; createModelPreview reads the header too.
+  // Each copy can take most of a minute, one after another, so a run makes
+  // only a few and the rest wait (see nightlyBatch).
+  const unpreviewed = nightlyBatch(
+    files.filter(
+      (file) =>
+        file.kind === "model" &&
+        file.status === "ready" &&
+        ((file.extension === "stl" && file.bytes > MAX_STL_PREVIEW_BYTES) ||
+          alwaysNeedsPreview(file.extension)) &&
+        !file.preview_object_key &&
+        storedKeys.has(file.object_key),
+    ),
+    now,
+    MAX_MODEL_PREVIEWS_PER_SWEEP,
   );
   let modelPreviewFailures = 0;
   if (!dryRun)

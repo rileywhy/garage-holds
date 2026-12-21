@@ -1,15 +1,18 @@
 "use client";
 
-import { previewSource, type Hold } from "@/features/holds/types";
+import { canPreview, previewSource, type Hold } from "@/features/holds/types";
 import { FileBox } from "lucide-react";
 import { StlPreview } from "@/features/holds/stl-preview";
 import { StlViewer } from "@/features/holds/stl-viewer";
 import { PhotoImage } from "./photo-image";
 
-// The model file the browser can render, if any.
+// The model file the browser can render, if any: an STL first, then a
+// 3MF through its STL copy.
 export function previewModel(hold: Hold) {
-  return hold.files.find(
-    (file) => file.extension.toLowerCase() === "stl" && file.url,
+  return (
+    hold.files.find(
+      (file) => file.extension.toLowerCase() === "stl" && canPreview(file),
+    ) ?? hold.files.find(canPreview)
   );
 }
 
@@ -53,7 +56,12 @@ export function HoldVisual({
     <div className="image-placeholder no-photo-visual">
       <FileBox size={32} aria-hidden="true" />
       <span>No photo yet</span>
-      <small>Model files available · STL needed for a preview</small>
+      <small>
+        Model files available ·{" "}
+        {hold.files.some((file) => file.extension.toLowerCase() === "3mf")
+          ? "3D preview not made yet"
+          : "STL needed for a preview"}
+      </small>
     </div>
   );
 }

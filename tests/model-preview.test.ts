@@ -96,11 +96,36 @@ test("small models and other formats need no copy", async () => {
   assert.equal(await createModelPreview(small, untouched), null);
   assert.equal(
     await createModelPreview(
-      { ...small, extension: "3mf", bytes: 1e9 },
+      { ...small, extension: "step", bytes: 1e9 },
       untouched,
     ),
     null,
   );
+});
+
+test("every 3MF gets an STL copy, however small, without a header read", async () => {
+  const calls: string[] = [];
+  const deps = {
+    readHead: async () => {
+      throw new Error("a 3MF has no STL header to read");
+    },
+    signSource: async (key: string) => `https://r2/get/${key}`,
+    signTarget: async (key: string) => `https://r2/put/${key}`,
+    decimate: async (request: { source: string; target: string }) => {
+      calls.push(`${request.source} -> ${request.target}`);
+      return { triangles: 1280, bytes: 64_084 };
+    },
+  };
+  const file = {
+    object_key: "designs/d/f.3mf",
+    name: "plate.3mf",
+    bytes: 2000,
+    extension: "3mf",
+  };
+  assert.equal(await createModelPreview(file, deps), "designs/d/f-preview.stl");
+  assert.deepEqual(calls, [
+    "https://r2/get/designs/d/f.3mf -> https://r2/put/designs/d/f-preview.stl",
+  ]);
 });
 
 test("an empty answer from the function is a failure, not a copy", async () => {

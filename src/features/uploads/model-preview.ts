@@ -50,16 +50,24 @@ export function stlNeedsPreview(bytes: number, head: Uint8Array): boolean {
   return triangles !== null && triangles > MAX_STL_PREVIEW_TRIANGLES;
 }
 
+// The browser preview reads only STL, so every 3MF gets a copy: the
+// function merges its objects into one STL.
+export function alwaysNeedsPreview(extension: string) {
+  return extension === "3mf";
+}
+
 // Makes the copy for one ready model file and returns its object key, or
-// null when the file is not an STL or is small enough as it is. Throws
-// when the function or the bucket fails; callers log and move on.
+// null when the file is neither an STL nor a 3MF, or is an STL small
+// enough as it is. Throws when the function or the bucket fails; callers
+// log and move on.
 export async function createModelPreview(
   file: { object_key: string; name: string; bytes: number; extension: string },
   deps: ModelPreviewDeps,
 ): Promise<string | null> {
-  if (file.extension !== "stl") return null;
-  const head = await deps.readHead(file.object_key, STL_HEADER_BYTES);
-  if (!stlNeedsPreview(file.bytes, head)) return null;
+  if (file.extension === "stl") {
+    const head = await deps.readHead(file.object_key, STL_HEADER_BYTES);
+    if (!stlNeedsPreview(file.bytes, head)) return null;
+  } else if (!alwaysNeedsPreview(file.extension)) return null;
   const previewKey = modelPreviewKey(file.object_key);
   const result = await deps.decimate({
     source: await deps.signSource(file.object_key, file.name),
