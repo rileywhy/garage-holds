@@ -164,6 +164,70 @@ class DecimateTests(unittest.TestCase):
                 simplify_stl(make_3mf({"3D/3dmodel.model": many}))
             self.assertIn("too many triangles", str(caught.exception))
 
+    def test_a_mirrored_3mf_part_keeps_its_outside_facing_out(self):
+        box = trimesh.creation.box(extents=(1, 2, 3))
+        root = model_xml(
+            object_xml("1", box),
+            '<item objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/>',
+        )
+        mesh = decimate.load_3mf(make_3mf({"3D/3dmodel.model": root}))
+        self.assertAlmostEqual(mesh.volume, 6, places=6)
+
+    def test_a_hostile_or_damaged_3mf_is_a_value_error(self):
+        # The endpoint answers 400 for a ValueError and 500 for the rest.
+        box = object_xml("1", trimesh.creation.box(extents=(1, 1, 1)))
+        root = model_xml(box, '<item objectid="1"/>')
+        fine = make_3mf({"3D/3dmodel.model": root})
+
+        encrypted = bytearray(fine)
+        for signature, flags in ((b"PK\x03\x04", 6), (b"PK\x01\x02", 8)):
+            at = encrypted.find(signature)
+            while at >= 0:
+                encrypted[at + flags] |= 1
+                at = encrypted.find(signature, at + 1)
+        damaged = bytearray(fine)
+        body = damaged.find(b"3D/3dmodel.model") + 60
+        damaged[body : body + 20] = b"\xff" * 20
+        # Six levels of twelve components each: three million placements of
+        # an object with no triangles, which the triangle cap never sees.
+        fan = "".join(
+            f'<object id="{level}"><components>'
+            + f'<component objectid="{level + 1}"/>' * 12
+            + "</components></object>"
+            for level in range(6)
+        )
+        cases = {
+            "encrypted": bytes(encrypted),
+            "damaged": bytes(damaged),
+            "fan-out": make_3mf(
+                {
+                    "3D/3dmodel.model": model_xml(
+                        fan + '<object id="6"/>', '<item objectid="0"/>'
+                    )
+                }
+            ),
+            "not a number": make_3mf(
+                {"3D/3dmodel.model": root.replace('x="-0.5"', 'x="nan"')}
+            ),
+            "huge index": make_3mf(
+                {"3D/3dmodel.model": root.replace('v1="1"', f'v1="{10**20}"')}
+            ),
+            # A part under another name would slip past the size cap.
+            "odd part name": make_3mf(
+                {
+                    "3D/3dmodel.model": model_xml(
+                        '<object id="1"><components><component p:path="/x.bin" '
+                        'objectid="1"/></components></object>',
+                        '<item objectid="1"/>',
+                    ),
+                    "x.bin": root,
+                }
+            ),
+        }
+        for name, source in cases.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                simplify_stl(source)
+
     def test_a_small_mesh_is_kept_and_an_empty_one_refused(self):
         source = big_stl(3)
         copy, count = simplify_stl(source, 150_000)
