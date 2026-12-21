@@ -3071,15 +3071,17 @@ svg {
   fill: none;
   stroke: var(--error-ink);
   stroke-width: 1.5;
+  stroke-linejoin: round;
+  stroke-linecap: round;
 }
-.lab-profile-finger path {
+.lab-profile-finger .lab-profile-skin {
   fill: var(--error-ink);
   fill-opacity: 0.18;
+  stroke: none;
 }
-.lab-profile-tape {
-  fill: var(--paper);
-  fill-opacity: 0.9;
-  stroke: var(--muted);
+.lab-profile-finger .lab-profile-nail {
+  fill: var(--error-ink);
+  fill-opacity: 0.45;
   stroke-width: 1;
 }
 .lab-metrics {
