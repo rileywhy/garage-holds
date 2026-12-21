@@ -4,6 +4,7 @@ import {
   type BufferAttribute,
 } from "three";
 import { type HeightMap, sampleHeight } from "./height-map";
+import { type MountingHole, holeClearance } from "./mounting-holes";
 import { type PaintMask, sampleCoverage } from "./paint-mask";
 import { clamp01, smooth } from "./rock-patterns";
 
@@ -15,6 +16,8 @@ export interface ReliefSettings {
   offsetX?: number;
   offsetY?: number;
   mask?: PaintMask | null;
+  // Bolt and screw holes to leave smooth, so heads still seat flat.
+  holes?: MountingHole[];
 }
 
 const TRIANGLE_BUDGET = 500_000;
@@ -84,7 +87,8 @@ const midpoint = (a: number[], b: number[]) => a.map((v, i) => (v + b[i]) / 2);
 
 // Input is in millimetres, with the back at the lowest Z. Image rows run
 // down, so +Y on the hold reads up the PNG. Planar projection
-// moves Z only and fades from the back, so it also works on triangle soup.
+// moves Z only and fades from the back and around mounting holes, so it
+// also works on triangle soup.
 export function displaceSurface(
   surface: BufferGeometry,
   tile: HeightMap,
@@ -96,6 +100,7 @@ export function displaceSurface(
   // Extend the fade for deep relief so vertical displacement cannot fold
   // back on itself as the surface approaches the protected mounting plane.
   const fadeDistance = Math.max(4, 1.6 * settings.depthMm);
+  const holeFade = Math.max(1.5, settings.depthMm);
   const points = result.getAttribute("position") as BufferAttribute;
   for (let i = 0; i < points.count; i++) {
     const z = points.getZ(i);
@@ -103,7 +108,11 @@ export function displaceSurface(
     if (!fade) continue;
     const x = points.getX(i),
       y = points.getY(i);
-    const coverage = settings.mask ? sampleCoverage(settings.mask, x, y) : 1;
+    const coverage =
+      (settings.mask ? sampleCoverage(settings.mask, x, y) : 1) *
+      (settings.holes?.length
+        ? holeClearance(settings.holes, x, y, holeFade)
+        : 1);
     if (!coverage) continue;
     const height =
       sampleHeight(

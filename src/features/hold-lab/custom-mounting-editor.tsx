@@ -10,6 +10,7 @@ import {
   formatHoles,
   holeDiameters,
   onBack,
+  openings,
   parseHoles,
   type CustomHole,
 } from "./custom-mounting";
@@ -167,6 +168,9 @@ export function CustomMountingEditor({
   if (!frame) return null;
   const selectedHole = holes[selected];
   const seat = Math.max(MIN_HOLE_SEAT, Number(parameters.seat_depth) || 6);
+  // The preview is drilled with the committed holes, so their openings
+  // are gaps in its back that still count as back.
+  const drilled = openings(parameters, committed);
   return (
     <div className="lab-mount">
       <canvas
@@ -186,7 +190,7 @@ export function CustomMountingEditor({
           } else if (
             holes.length < MAX_CUSTOM_HOLES &&
             preview &&
-            onBack(preview, x, y)
+            onBack(preview, x, y, drilled)
           ) {
             const kind = selectedHole?.bolt === false ? selectedHole : null;
             setSelected(holes.length);
@@ -208,7 +212,7 @@ export function CustomMountingEditor({
           const moved = dragging.holes;
           const hole = moved[dragging.index];
           setDragging(null);
-          if (preview && !onBack(preview, hole.x, hole.y)) return;
+          if (preview && !onBack(preview, hole.x, hole.y, drilled)) return;
           commit(moved);
         }}
         onPointerCancel={() => setDragging(null)}

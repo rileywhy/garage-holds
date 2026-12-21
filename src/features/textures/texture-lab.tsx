@@ -18,6 +18,7 @@ import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
 import { Viewer, isDarkTheme } from "@/features/model-viewer/viewer";
 import { VIEWER_CONTROLS } from "@/features/model-viewer/gestures";
 import { displaceSurface, refineSurface } from "./displacement";
+import { findMountingHoles } from "./mounting-holes";
 import { exampleHold } from "./example-hold";
 import {
   makeHeightMap,
@@ -176,6 +177,12 @@ export function TextureLab({
       sample.dispose();
     }
   }, [source, meshDetail]);
+  // Found on the source, not the refined surface: same holes, far fewer
+  // triangles to probe. The sample hold has none.
+  const holes = useMemo(
+    () => (source ? findMountingHoles(source.geometry) : []),
+    [source],
+  );
   const mesh = useMemo(
     () =>
       displaceSurface(surface, texture, {
@@ -186,6 +193,7 @@ export function TextureLab({
         offsetX,
         offsetY,
         mask,
+        holes,
       }),
     [
       surface,
@@ -198,6 +206,7 @@ export function TextureLab({
       offsetX,
       offsetY,
       mask,
+      holes,
     ],
   );
 
@@ -890,8 +899,9 @@ export function TextureLab({
             </p>
             <p className={styles.note}>
               The STL includes painted coverage and projects relief vertically
-              from above. Check mounting holes, seats and thin walls before
-              printing, especially at higher depth.
+              from above. Bolt and screw holes drilled straight in from the back
+              are left smooth; check seats and thin walls before printing,
+              especially at higher depth.
             </p>
             {exportError && <p role="alert">{exportError}</p>}
             <Link href="/orca-textures">How to import in OrcaSlicer</Link>
