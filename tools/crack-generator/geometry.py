@@ -85,6 +85,12 @@ QUALITY = {
     "export": dict(segments=12, along=100, cap=16),
 }
 LIMITS = {control["key"]: (control["min"], control["max"]) for control in CONTROLS}
+# The most of the face left at an end that the lip's and the floor's rounding
+# take between them: all of it would bring their ends together in one point.
+END_FACE = 0.95
+# Loose pieces up to this many cubic millimetres are specks, not a crack that
+# came apart.
+SPECK_VOLUME = 0.01
 
 
 def _unit(v):
@@ -217,6 +223,11 @@ def radii(p):
         gap = p.width - 2 * p.depth * math.tan(flare) - p.constriction
         floor = min(FLOOR_RADIUS, 0.45 * gap / lip, 0.3 * face / lip)
     cap = min(0.9 * depth, 0.9 * front / (1 + lip), (0.9 * face - floor * lip) / lip)
+    # At the ends the front falls toward the wall and shortens the face the
+    # lip and the floor share. The floor gives way first, down to a fifth of
+    # what is left, so the edge keeps the rounding asked for if it can.
+    shared = END_FACE * (p.depth - end_shape(p)[1]) / math.cos(flare) / lip
+    cap = min(cap, shared - min(floor, 0.2 * shared))
     if p.screws:
         head = (
             p.bolt_head_diameter
@@ -231,7 +242,8 @@ def radii(p):
         ]
         if fits:
             cap = min(cap, float(fits[-1]))
-    return min(p.edge_radius, cap), floor, cap
+    radius = min(p.edge_radius, cap)
+    return radius, min(floor, shared - radius), cap
 
 
 def outer_radius(p, radius, inward=0.0):
@@ -409,7 +421,12 @@ def inset(contour, delta):
         return contour
     travel = np.roll(contour, -1, axis=0) - np.roll(contour, 1, axis=0)
     normal = np.column_stack((travel[:, 1], -travel[:, 0]))
-    moved = contour + delta * normal / np.linalg.norm(normal, axis=1)[:, None]
+    size = np.linalg.norm(normal, axis=1)
+    # Points that coincide have no travel of their own: each takes the
+    # direction of the last one before it that has.
+    good = np.flatnonzero(size > 1e-9)
+    last = good[np.searchsorted(good, np.arange(len(size)), side="right") - 1]
+    moved = contour + delta * normal[last] / size[last][:, None]
     for index, neighbour in ((0, 1), (-1, -2)):
         along = _unit(
             contour[neighbour] - contour[index]
@@ -897,7 +914,12 @@ def _build(requested, quality):
     # Every crack body is a Manifold solid, so the shared check reads it
     # back as is: no vertex merge, no triangle removal (see RIL-31).
     message = "The crack must remain one closed body."
-    if len(solid.decompose()) != 1:
+    pieces = solid.decompose()
+    if len(pieces) > 1:
+        # Simplifying can pinch off flat specks with no volume to speak of.
+        pieces = [piece for piece in pieces if piece.volume() > SPECK_VOLUME]
+        solid = pieces[0] if pieces else solid
+    if len(pieces) != 1:
         raise ValueError(message)
     mesh = closed_mesh(solid, message)
     model = Model(mesh, p, requested, profile, holes, cap / (p.size / 100))

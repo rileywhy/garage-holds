@@ -69,6 +69,15 @@ class LabMounting(unittest.TestCase):
         self.assertTrue(neighbors)
         self.assertGreaterEqual(neighbors[0] - radius, margin - 0.04)
 
+    def test_every_lab_defaults_to_full_size(self):
+        # A shape saved at its lab's exact defaults is linked as ?size=100
+        # (labSettingsHref), which must therefore change nothing.
+        for lab in DEFAULT_MOUNTING:
+            if lab == "custom-shape":
+                continue
+            contract = importlib.import_module(f"tools.{lab}-generator.parameters")
+            self.assertEqual(contract.schema()["defaults"]["size"], 100, lab)
+
     def test_defaults_keep_seat_depth_and_positions_with_shared_screw_margin(self):
         tools = Path(__file__).resolve().parents[1]
         labs = {

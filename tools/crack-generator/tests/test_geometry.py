@@ -10,6 +10,7 @@ import numpy as np
 import trimesh
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import geometry
 from geometry import BED, GAP, NECK_BOUNDS, NECK_REACH, build, loft
 from parameters import (
     BASE,
@@ -713,6 +714,56 @@ class CrackTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 parse_parameters(values)
+
+
+class ReviewFixTests(unittest.TestCase):
+    def test_specks_left_by_simplifying_are_not_extra_bodies(self):
+        for name, setting in (
+            ("Hand jam, one side", dict(edge_radius=11)),
+            ("Hand jam, one side", dict(edge_radius=13)),
+            ("Hand jam, one side", dict(edge_radius=15)),
+            ("Vertical hand jam", dict(constriction=0)),
+        ):
+            with self.subTest(preset=name, **setting):
+                p = replace(PRESETS[name], **setting)
+                preview, export = build(p), build(p, "export")
+                self.assertTrue(export.mesh.is_watertight)
+                solid = geometry.manifold.Manifold(
+                    geometry.manifold.Mesh(
+                        np.asarray(export.mesh.vertices, dtype=np.float32),
+                        np.asarray(export.mesh.faces, dtype=np.uint32),
+                    )
+                )
+                self.assertEqual(len(solid.decompose()), 1)
+                self.assertAlmostEqual(
+                    export.mesh.volume / preview.mesh.volume, 1, delta=0.01
+                )
+
+    def test_a_shallow_crack_keeps_its_face_where_the_front_drops(self):
+        # At these depths the lip and floor rounding used up the whole face
+        # at the ends, and their coinciding points divided by zero.
+        for depth, names in (
+            (24, ("Finger lock", "Two finger locks", "Straight fingers", "Vertical finger lock")),
+            (30, ("Hand jam", "Vertical hand jam", "Roof hand jam")),
+        ):
+            for name in names:
+                for quality in ("preview", "export"):
+                    with self.subTest(preset=name, quality=quality):
+                        with np.errstate(divide="raise", invalid="raise"):
+                            model = build(replace(PRESETS[name], depth=depth), quality)
+                        self.assertTrue(model.mesh.is_watertight)
+                        self.assertEqual(model.parameters.edge_radius, PRESETS[name].edge_radius)
+
+    def test_every_depth_leaves_some_face_between_lip_and_floor(self):
+        for name, preset in PRESETS.items():
+            for depth in range(15, 61):
+                p = replace(preset, depth=depth)
+                radius, floor, _ = geometry.radii(p)
+                lip = np.tan((np.pi / 2 - np.radians(p.flare)) / 2)
+                face = (depth - geometry.end_shape(p)[1]) / np.cos(np.radians(p.flare))
+                with self.subTest(preset=name, depth=depth):
+                    self.assertGreater(face - (radius + floor) * lip, 0.04 * face)
+                    self.assertGreaterEqual(floor, 0)
 
 
 if __name__ == "__main__":

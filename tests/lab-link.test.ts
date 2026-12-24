@@ -17,6 +17,7 @@ import {
   holesFromLink,
   holesToLink,
 } from "../src/features/custom-shape-lab/link";
+import { GENERATOR_LABS } from "../src/features/labs/labs";
 import { emptyDocument, stroke } from "../src/features/custom-shape-lab/mask";
 
 test("saved classic pinch defaults stay distinct from the Round Pinch entrance", () => {
@@ -25,7 +26,6 @@ test("saved classic pinch defaults stay distinct from the Round Pinch entrance",
     labSettingsHref("/make/pinch", "?width=60"),
     "/make/pinch?width=60",
   );
-  assert.equal(labSettingsHref("/make/roundpinch", ""), "/make/roundpinch");
   const fixture = JSON.parse(
     readFileSync(
       new URL("./fixtures/lab-defaults.json", import.meta.url),
@@ -221,6 +221,31 @@ test("the address is only rewritten while the lab's own page is showing", () => 
   } finally {
     delete (globalThis as { window?: unknown }).window;
   }
+});
+
+test("a shape saved at its lab's exact defaults opens as itself", () => {
+  // Saved with an empty query, before or after the lab got an opening
+  // preset: the bare page would show the preset instead.
+  const defaults = { width: 158, end_wrap: 115, size: 100 };
+  const presets = { "Bucket jug": { width: 134, end_wrap: 25, size: 100 } };
+  const saved = linkSearch(defaults, defaults);
+  assert.equal(saved, "");
+  for (const { slug } of GENERATOR_LABS) {
+    if (slug === "pinch") continue;
+    const href = labSettingsHref(`/make/${slug}`, saved);
+    assert.equal(href, `/make/${slug}?size=100`);
+    // The lab and the Texture Lab both read the link's query this way.
+    const { search } = new URL(href, "https://garageholds.com");
+    assert.deepEqual(readLink(search, defaults, presets), {
+      parameters: defaults,
+      preset: null,
+    });
+  }
+  assert.equal(
+    labSettingsHref("/make/jug", "?end_wrap=60"),
+    "/make/jug?end_wrap=60",
+  );
+  assert.equal(labSettingsHref("/make/custom-shape", ""), "/make/custom-shape");
 });
 
 test("a lab that opens on a preset keeps every link written against its defaults", () => {
