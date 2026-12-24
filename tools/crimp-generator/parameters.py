@@ -88,7 +88,7 @@ CONTROLS = [
         label="Lip rounding",
         group="Grip",
         min=0,
-        max=20,
+        max=30,
         step=0.25,
         unit="mm",
         help="Radius of the front contact edge. More rounding uses some of the nominal edge depth.",
@@ -118,7 +118,7 @@ CONTROLS = [
         label="Body rounding",
         group="Shape",
         min=0,
-        max=30,
+        max=50,
         step=0.5,
         unit="mm",
         help="Softens the lower front of the body, independently of the gripping lip.",
@@ -205,6 +205,10 @@ JUG_MAXIMA = {
     "width": 400,
     "screw_spacing": 360,
     "seat_depth": 140,
+    # A scaled jug is held to these (see the Jug Lab's engine_parameters):
+    # raising them would reshape saved jugs above 100% scale.
+    "lip_radius": 20,
+    "body_rounding": 30,
 }
 
 PRESETS = {
@@ -273,18 +277,18 @@ def parse_parameters(values: dict, *, jug: bool = False) -> Parameters:
     seed = parsed["seed"]
     if isinstance(seed, bool) or not isinstance(seed, int) or not 0 <= seed <= 999999:
         raise ValueError("Seed must be a whole number between 0 and 999999.")
+    # Two sliders can each be in range and still not go together: the ends
+    # give way to a narrower hold, and a recess to a wider screw, as in the
+    # other labs, instead of the shape being refused.
+    if parsed["end_rounding"] >= parsed["width"] / 2:
+        parsed["end_rounding"] = parsed["width"] / 2 - 0.5
+    parsed["head_diameter"] = max(
+        parsed["head_diameter"], parsed["shank_diameter"] + hardware.HEAD_OVER_SHANK
+    )
     p = Parameters(**parsed)
     if p.bolt_head_diameter < p.bolt_diameter + 2:
         raise ValueError("The bolt recess must be at least 2 mm wider than its hole.")
-    if p.end_rounding >= p.width / 2:
-        raise ValueError(
-            "Reduce rounded ends or increase width: each end must use less than half the width."
-        )
     if p.screws:
-        if p.head_diameter < p.shank_diameter + hardware.HEAD_OVER_SHANK:
-            raise ValueError(
-                f"The head recess must be at least {hardware.HEAD_OVER_SHANK:g} mm wider than the screw hole."
-            )
         if (
             not p.bolt_mount
             and not p.auto_spacing

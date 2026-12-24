@@ -14,7 +14,12 @@ edge. The default uses a 158 mm sweep span, 57.5 mm edge depth, 90% bite (56° i
 The whole gripping section follows an arch into the wall,
 then is trimmed flush at Z=0; the finished width is smaller than the sweep span.
 The centre section stays unchanged instead of being squeezed at the shoulders.
-Presets: board jug, deep jug (87.5 mm reach and 135% bite with a low arc
+The lab opens on the Bucket jug (`START`): only a quarter of the default's end
+wrap and a deeper, rounder lip, so about 95 mm of its width hooks a finger
+where the board jug has about 45. It is a preset, not new `Parameters()`
+defaults: links and saved presets store what differs from the defaults, so
+changing those would reshape jugs people already have.
+Presets: bucket jug, board jug, deep jug (87.5 mm reach and 135% bite with a low arc
 rise, so the trough behind its lip is about 70 mm deep and its shelf about
 56° incut as built; the hold is about 112 × 101 × 71 mm), and two-handed jug (a
 253 mm sweep span with a gentler arch and five screws; the finished hold is
@@ -32,9 +37,9 @@ seat (automatic seats follow the shared rule, 20 mm on the preset). Print it
 on its wall face with supports under the bar. Saved jugs without a shape load
 as jugs.
 
-Grip controls are overall size (75–140%), more/less bite, grip reach, arc rise,
+Grip controls are overall size (50–160%), more/less bite, grip reach, arc rise,
 and lip comfort. Size scales geometry before hole fitting, leaving hardware
-diameters unchanged. The bite slider maps 0–180% to 20–60° incut; 90% is the midpoint and maps to 56°. It is not a grade. Grip reach spans 15–100 mm, centred on 57.5 mm. Width goes up to 400 mm.
+diameters unchanged. The bite slider maps 0–180% to 20–60° incut; 90% is the midpoint and maps to 56°. It is not a grade. Grip reach spans 15–140 mm. Width goes up to 400 mm.
 Millimeter lengths include inch equivalents. Jugs start with four screws, five on
 the two-handed one. Automatic mounting spreads the outer screws as far toward
 the ends as the body allows at the seat used (up to 88% of the mounting width)

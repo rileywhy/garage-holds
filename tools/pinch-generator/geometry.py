@@ -526,14 +526,20 @@ class Model:
                 {self.body.rounding: math.floor(self.cap * 10) / 10}
                 if self.cap < self.body.limits[self.body.rounding][1]
                 else {}
-            ),
+            )
+            | self.body.caps(self.parameters),
         )
+
+
+class TooNarrow(ValueError):
+    """The recesses are wider than the top of the pinch."""
 
 
 # What build needs of a pinch body: its settings parser, how it eases its
 # sides to stand on enough of a neck, its loft, where its screws aim, its
-# sliders' limits and the name of its rounding control. The Round Pinch Lab
-# (tools/round-pinch-generator) brings its own.
+# sliders' limits, the name of its rounding control, how tall it may grow
+# for its hardware and any further slider caps to report. The Round Pinch
+# Lab (tools/round-pinch-generator) brings its own.
 CLASSIC = SimpleNamespace(
     parse=parse_parameters,
     fit=fit_waist,
@@ -541,6 +547,8 @@ CLASSIC = SimpleNamespace(
     targets=screw_targets,
     limits=LIMITS,
     rounding="edge_radius",
+    tallest=LIMITS["height"][1],
+    caps=lambda p: {},
 )
 
 
@@ -571,7 +579,7 @@ def build(requested, quality="preview", body=CLASSIC):
         # it never will.
         head = p.bolt_head_diameter if p.bolt_mount else p.head_diameter
         if widest < max(head + 3, p.shank_diameter + 4):
-            raise ValueError(
+            raise TooNarrow(
                 f"The {'bolt recess does' if p.bolt_mount else 'screw recesses do'} not fit across this pinch's top. Widen the span, lower the edge rounding, ease the undercut, or turn holes off."
             )
         depth = p.depth * p.size / 100
@@ -598,7 +606,7 @@ def build(requested, quality="preview", body=CLASSIC):
             if p.bolt_mount
             else screw_layout(p, proxy, target, targets=targets, floor=lowest)
         )
-        grown = replace(p, height=min(limits["height"][1], p.height + 4))
+        grown = replace(p, height=min(max(body.tallest, p.height), p.height + 4))
         # Screws belong in a line up the pinch. A layout that could only set
         # them side by side takes a taller pinch, as screws that do not fit
         # at all would, until the sliders run out; a count chosen from the

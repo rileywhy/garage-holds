@@ -283,15 +283,23 @@ def _loft(
         ([[-half, end_center, tip_z]], *rings, [[half, end_center, tip_z]])
     )
     count, ring_count = len(profile), len(rings)
-    faces = []
-    for j in range(count):
-        next_j = (j + 1) % count
-        faces.append((0, 1 + next_j, 1 + j))
-        for i in range(ring_count - 1):
-            a, b = 1 + i * count + j, 1 + i * count + next_j
-            faces.extend(((a, b, b + count), (a, b + count, a + count)))
-        a, b = 1 + (ring_count - 1) * count + j, 1 + (ring_count - 1) * count + next_j
-        faces.append((a, b, len(vertices) - 1))
+    # Each column j: a triangle at the first tip, two for every pair of
+    # rings, then one at the last tip.
+    j = np.arange(count)
+    after = (j + 1) % count
+    a = 1 + np.arange(ring_count - 1)[None, :] * count + j[:, None]
+    b = 1 + np.arange(ring_count - 1)[None, :] * count + after[:, None]
+    walls = np.stack((a, b, b + count, a, b + count, a + count), axis=-1)
+    last = 1 + (ring_count - 1) * count
+    faces = np.hstack(
+        (
+            np.column_stack((np.zeros(count, dtype=int), 1 + after, 1 + j)),
+            walls.reshape(count, -1),
+            np.column_stack(
+                (last + j, last + after, np.full(count, len(vertices) - 1))
+            ),
+        )
+    ).reshape(-1, 3)
     mesh = trimesh.Trimesh(vertices, faces, process=True)
     if mesh.volume < 0:
         mesh.invert()
@@ -359,6 +367,10 @@ class _NoRoomForScrews(ValueError):
     pass
 
 
+class HardwareDoesNotFit(ValueError):
+    """No seat, body or row takes the hardware asked for."""
+
+
 # The screw fit searches seats, body heights and rows. A few in-range
 # shapes used to run past Vercel's 30 s function limit; the search now
 # gives up in words well inside it, leaving time for the mesh itself.
@@ -400,11 +412,42 @@ def build(
     screw_arc: float = 6.0,
     budget_s: float | None = FIT_BUDGET_S,
 ) -> Model:
+    """Builds the shape, as _fit does. A hold with no room for its row at
+    any seat or height gives up a screw at a time, down to two, and says so
+    on the model, rather than being refused; all tries share budget_s."""
+    deadline = time.monotonic() + budget_s if budget_s is not None else None
+    asked = p.screw_count
+    fixed = p.bolt_mount or not p.screws or not p.auto_spacing
+    while True:
+        try:
+            model = _fit(
+                p, quality, deadline,
+                end_wrap=end_wrap, arc_rise=arc_rise, jug=jug, screw_arc=screw_arc,
+            )
+        except HardwareDoesNotFit:
+            if fixed or p.screw_count <= 2:
+                raise
+            p = replace(p, screw_count=int(p.screw_count) - 1)
+            continue
+        if p.screw_count != asked:
+            model.adjusted["screw_count"] = p.screw_count
+        return model
+
+
+def _fit(
+    p: Parameters,
+    quality: str,
+    deadline: float | None,
+    *,
+    end_wrap: float,
+    arc_rise: float,
+    jug: bool,
+    screw_arc: float,
+) -> Model:
     """Builds the shape, growing the body height when that is what it takes:
     first to keep the shelf above the body, then until the screw recesses
-    fit. The settings used come back on the model, with what changed. The
-    whole fit has budget_s seconds, after which it fails in words."""
-    deadline = time.monotonic() + budget_s if budget_s is not None else None
+    fit. The settings used come back on the model, with what changed. Past
+    the deadline it fails in words."""
     p = parse_parameters(asdict(p), jug=jug or end_wrap > 0)
     original = p
     dimensions = ("width", "edge_depth", "body_height", "body_rounding", "end_rounding", "bow", "lip_radius")
@@ -495,7 +538,7 @@ def build(
             p, quality, start, body_max, end_wrap, arc_rise, screw_arc, deadline
         )
     if model is None:
-        raise ValueError(
+        raise HardwareDoesNotFit(
             "The screw recess does not fit inside this body. Use fewer holes or smaller recesses, lower the seat, adjust the span, widen or deepen the body, or turn holes off."
         )
     if p.body_height != requested:
@@ -666,6 +709,7 @@ def _build(
         arc_passes = (True, False) if jug else (False,)
         selected_room = None
         rooms: dict[float, list] = {}
+        sections: dict = {}
 
         def room_at(seat: float) -> list:
             key = round(float(seat), 6)
@@ -676,6 +720,7 @@ def _build(
                     float(seat),
                     edge_clearance=JUG_ROW_CLEARANCE if jug else None,
                     shallow_row=True,
+                    sections=sections,
                 )
             return rooms[key]
 
@@ -889,8 +934,11 @@ def _highest_enclosed_seat(
     is: a lower recess only has more body around it."""
     if requested <= fitted + 1e-9:
         return float(requested)
+    sections = {}
     for candidate in np.arange(requested, fitted - 1e-9, -0.5):
-        room = screw_room(p, solid, float(candidate), shallow_row=True)
+        room = screw_room(
+            p, solid, float(candidate), shallow_row=True, sections=sections
+        )
         if _inside(np.asarray(screws), room).all():
             return float(candidate)
     return float(fitted)

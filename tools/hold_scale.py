@@ -5,7 +5,7 @@ from math import isclose
 
 
 SCALE_CONTROL = dict(
-    key="size", label="Scale", group="Grip", min=75, max=140, step=1, unit="%",
+    key="size", label="Scale", group="Grip", min=50, max=200, step=1, unit="%",
     help="Changes the size of the body. Screw and bolt diameters stay the same.",
 )
 

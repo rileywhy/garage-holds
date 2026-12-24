@@ -4,7 +4,11 @@ import {
   post,
   type Kind,
 } from "@/features/hold-lab/api";
-import { hasPinchSettings, readLink } from "@/features/lab-link/lab-link";
+import {
+  hasPinchSettings,
+  openingShape,
+  readLink,
+} from "@/features/lab-link/lab-link";
 import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
 import { holdGeometry } from "@/features/holds/stl-scene";
 import { prepareStlGeometry } from "@/features/holds/stl-geometry";
@@ -70,7 +74,7 @@ export async function loadHoldLink(input: string, signal: AbortSignal) {
     const schema = await loadSchema(link.kind);
     signal.throwIfAborted();
     const design = readLink(link.search, schema.defaults, schema.presets);
-    const settings = design?.parameters ?? schema.defaults;
+    const settings = design?.parameters ?? openingShape(schema).parameters;
     const data = await readModel(
       await post(link.kind, "stl", settings, signal),
     );

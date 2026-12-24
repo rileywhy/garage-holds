@@ -100,13 +100,33 @@ export function readLink(
   return found ? { parameters, preset } : null;
 }
 
-// The query for the current settings: empty when they are the defaults, a
-// preset name when they match one exactly, otherwise only the changed keys
-// in the schema's own order.
+// The shape a lab opens on, and its name in the starting-point menu. The
+// defaults are what links and saved presets are written against, so they
+// never change; a lab that wants a better first shape names a preset in its
+// schema's start instead. Without one it opens on its defaults.
+export function openingShape(schema: {
+  defaults: LinkParameters;
+  presets: Record<string, LinkParameters>;
+  start?: string;
+}): { name: string | null; parameters: LinkParameters } {
+  const { defaults, presets, start } = schema;
+  if (start !== undefined && presets[start])
+    return { name: start, parameters: { ...defaults, ...presets[start] } };
+  return {
+    name: Object.keys(presets)[0] ?? null,
+    parameters: { ...defaults },
+  };
+}
+
+// The query for the current settings: empty when they are the shape the lab
+// opens on, a preset name when they match one exactly, otherwise only the
+// keys that differ from the defaults, in the schema's own order. A saved
+// preset is written without presets or opening, so it names neither.
 export function linkSearch(
   parameters: LinkParameters,
   defaults: LinkParameters,
   presets: Record<string, LinkParameters> = {},
+  opening: LinkParameters = defaults,
 ): string {
   const derived = new Set(
     Object.entries(DERIVED)
@@ -118,7 +138,7 @@ export function linkSearch(
     keys.every((key) =>
       same(parameters[key] ?? defaults[key], target[key] ?? defaults[key]),
     );
-  if (matches(defaults)) return "";
+  if (matches(opening)) return "";
   for (const [name, preset] of Object.entries(presets))
     if (matches(preset))
       return `?${new URLSearchParams({ [PRESET_KEY]: name })}`;

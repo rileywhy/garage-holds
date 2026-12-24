@@ -5,6 +5,7 @@ import {
   hasPinchSettings,
   labSettingsHref,
   linkSearch,
+  openingShape,
   parseLinkValue,
   presetNamed,
   readLink,
@@ -220,4 +221,41 @@ test("the address is only rewritten while the lab's own page is showing", () => 
   } finally {
     delete (globalThis as { window?: unknown }).window;
   }
+});
+
+test("a lab that opens on a preset keeps every link written against its defaults", () => {
+  const defaults = { width: 158, end_wrap: 115 };
+  const presets = {
+    "Bucket jug": { width: 134, end_wrap: 25 },
+    "Board jug": defaults,
+  };
+  const schema = { defaults, presets, start: "Bucket jug" };
+  const opening = openingShape(schema);
+  assert.deepEqual(opening, {
+    name: "Bucket jug",
+    parameters: presets["Bucket jug"],
+  });
+  const search = (p: typeof defaults) =>
+    linkSearch(p, defaults, presets, opening.parameters);
+  // The bare address is the opening shape; the old default has its name.
+  assert.equal(search(presets["Bucket jug"]), "");
+  assert.equal(search(defaults), "?preset=Board+jug");
+  // An old link, and an old saved preset, still fill in from the defaults.
+  assert.deepEqual(readLink("?width=140", defaults, presets)?.parameters, {
+    width: 140,
+    end_wrap: 115,
+  });
+  assert.equal(linkSearch(defaults, defaults), "");
+  // Edits to the opening shape survive the round trip.
+  const edited = { width: 134, end_wrap: 30 };
+  assert.deepEqual(
+    readLink(search(edited), defaults, presets)?.parameters,
+    edited,
+  );
+  // Without a start, or with one that is gone, a lab opens on its defaults.
+  for (const start of [undefined, "Gone"])
+    assert.deepEqual(
+      openingShape({ defaults, presets, start }).parameters,
+      defaults,
+    );
 });

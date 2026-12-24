@@ -97,6 +97,14 @@ function followCrimpPreview(previous: Parameters, data: Preview): Outcome {
     ...(typeof built.seat_depth === "number"
       ? { seat_depth: built.seat_depth }
       : {}),
+    // Two sliders can disagree: ends wider than the hold, or a head recess
+    // smaller than its screw. The generator builds the nearest that works.
+    ...(typeof built.end_rounding === "number"
+      ? { end_rounding: built.end_rounding }
+      : {}),
+    ...(typeof built.head_diameter === "number"
+      ? { head_diameter: built.head_diameter }
+      : {}),
   };
   // The sliders follow every fitted value, but the menu only drops to
   // Custom when something other than an automatic value moved: the fitted
@@ -110,6 +118,10 @@ function followCrimpPreview(previous: Parameters, data: Preview): Outcome {
   if (data.adjusted.body_height !== undefined)
     notes.push(
       `Body height raised to ${data.adjusted.body_height} mm so the screws fit.`,
+    );
+  if (data.adjusted.screw_count !== undefined)
+    notes.push(
+      `Only ${data.adjusted.screw_count} screws fit this body; widen it for more.`,
     );
   if (data.adjusted.seat_depth !== undefined)
     notes.push(

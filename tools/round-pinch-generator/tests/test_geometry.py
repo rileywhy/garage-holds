@@ -400,7 +400,7 @@ class RoundPinchTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 parse_parameters(values)
-        self.assertEqual(parse_parameters({"rounding": 99}).rounding, 30)
+        self.assertEqual(parse_parameters({"rounding": 99}).rounding, 45)
 
     def test_scale_is_direct(self):
         small, large = build(PLAIN), build(replace(PLAIN, size=200))

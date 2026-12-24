@@ -46,6 +46,8 @@ export interface Schema {
   defaults: Parameters;
   controls: Control[];
   presets: Record<string, Parameters>;
+  // The preset the lab opens on, when it is not the defaults (openingShape).
+  start?: string;
   // Foot, Pinch and Crack Labs: the shapes a design can switch between,
   // key → label, and what the menu is called when it is not the body's
   // shape.

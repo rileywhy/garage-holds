@@ -38,6 +38,7 @@ import {
   copyCurrentLink,
   currentSearch,
   linkSearch,
+  openingShape,
   readLink,
   replaceSearch,
 } from "@/features/lab-link/lab-link";
@@ -181,8 +182,9 @@ export function HoldLab({
     (async () => {
       try {
         const loaded = await loadSchema(kind);
-        let start: Parameters = { ...loaded.defaults };
-        let name = Object.keys(loaded.presets)[0] ?? CUSTOM;
+        const opening = openingShape(loaded);
+        let start: Parameters = opening.parameters;
+        let name = opening.name ?? CUSTOM;
         const link = readLink(currentSearch(), loaded.defaults, loaded.presets);
         if (link) {
           try {
@@ -306,7 +308,12 @@ export function HoldLab({
         linkNote.current = "";
         // The address bar always holds the shape on screen, ready to share.
         replaceSearch(
-          linkSearch(latest.current, schema.defaults, schema.presets),
+          linkSearch(
+            latest.current,
+            schema.defaults,
+            schema.presets,
+            openingShape(schema).parameters,
+          ),
           path,
         );
       } catch (error) {
@@ -385,7 +392,8 @@ export function HoldLab({
   function reset() {
     if (!schema) return;
     setPreviewAngle(DEFAULT_BOARD_ANGLE);
-    startFrom(schema.defaults, Object.keys(schema.presets)[0]);
+    const opening = openingShape(schema);
+    startFrom(opening.parameters, opening.name ?? CUSTOM);
   }
   function variation(seed: number) {
     if (!Number.isInteger(seed) || seed < 0 || seed > 999999) return;
@@ -504,7 +512,12 @@ export function HoldLab({
   async function copyLink() {
     if (!design || !schema) return;
     replaceSearch(
-      linkSearch(latest.current, schema.defaults, schema.presets),
+      linkSearch(
+        latest.current,
+        schema.defaults,
+        schema.presets,
+        openingShape(schema).parameters,
+      ),
       path,
     );
     const copied = await copyCurrentLink();
@@ -593,6 +606,8 @@ export function HoldLab({
         auto_seat: start.auto_seat !== false,
         seat_depth: Number(start.seat_depth ?? schema.defaults.seat_depth),
       }));
+    else if (key === "screw_count" && start.auto_screw_count === true)
+      edit((p) => ({ ...p, auto_screw_count: true }));
     else change(key, Number(start[key] ?? schema.defaults[key]));
   }
 
