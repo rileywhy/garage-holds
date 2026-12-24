@@ -36,8 +36,10 @@ class HostedTests(unittest.TestCase):
             self.assertEqual(status, 200)
             schema = json.loads(body)
             self.assertEqual(
-                set(schema["presets"]), {"Board jug", "Deep jug", "Two-handed jug", "Handlebar"}
+                set(schema["presets"]),
+                {"Bucket jug", "Board jug", "Deep jug", "Two-handed jug", "Handlebar"},
             )
+            self.assertEqual(schema["start"], "Bucket jug")
             status, body = request(
                 dict(action="preview", parameters=schema["defaults"])
             )

@@ -60,6 +60,7 @@ class Model:
         self.parameters = replace(
             requested,
             body_height=model.parameters.body_height / factor,
+            screw_count=model.parameters.screw_count,
             seat_depth=model.seat_depth,
             screw_arc=(
                 min(requested.screw_arc, model.screw_arc_limit)
@@ -158,9 +159,8 @@ def build(requested, quality="preview"):
     p = parse_parameters(asdict(requested))
     if p.shape == "handlebar":
         return _build_handlebar(p, quality)
-    base = engine_parameters(p)
     model = crimp.build(
-        base,
+        engine_parameters(p),
         quality,
         end_wrap=p.end_wrap / 100,
         arc_rise=p.arc_rise * p.size / 100,

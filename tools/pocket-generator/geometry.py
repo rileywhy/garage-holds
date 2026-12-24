@@ -87,6 +87,17 @@ QUALITY = {
     "export": dict(profile=33, ring=144, arc=25, slabs=32, chamber=72, curl=24),
 }
 LIMITS = {control["key"]: (control["min"], control["max"]) for control in CONTROLS}
+# How far the body may grow by itself, and how far an opening, the depth or
+# the incut may give way, before scale. Kept apart from the sliders' ends: a
+# hold that grew to its cap must reopen as the same hold when a slider's
+# range is widened. A setting already past its cap stays where it was put.
+GROWTH = {"width": 140, "height": 140, "depth": 100}
+LEAST = {"opening_width": 20, "opening_height": 18, "pocket_depth": 12, "incut": -10}
+
+
+def most(p, key):
+    """The largest the body may grow to along key."""
+    return max(GROWTH[key], getattr(p, key))
 
 
 def largest(section):
@@ -654,14 +665,20 @@ def trumpet(p, solid, cut, depth, quality):
     return loft(rings)
 
 
-def pocket(p, quality):
-    """The body with its pocket cut, the cutter, the outlines of the centre
-    section (two once the pocket opens to the wall and splits it) and the
-    floor left behind the pocket (zero when it opens to the wall)."""
+def cavity(p, quality):
+    """The body, the cutter for its pocket and lip, and the body's depth:
+    all the mounting search needs, without cutting the pocket itself."""
     solid, s = body(p, quality)
     depth = s["depth"]
     cut = slot(p, depth, quality)
-    cut = cut + trumpet(p, solid, cut, depth, quality)
+    return solid, cut + trumpet(p, solid, cut, depth, quality), depth
+
+
+def pocket(p, quality, cut_from=None):
+    """The body with its pocket cut, the cutter, the outlines of the centre
+    section (two once the pocket opens to the wall and splits it) and the
+    floor left behind the pocket (zero when it opens to the wall)."""
+    solid, cut, _ = cut_from or cavity(p, quality)
     pocketed = solid - cut
     floor = 0.0 if p.through else max(0.0, cut.bounding_box()[2])
     section = pocketed.rotate((0, 90, 0)).slice(0).to_polygons()
@@ -867,12 +884,12 @@ def fit_pocket(requested):
         # on the cutter itself: a tall opening dips further than a wide one.
         dip = -slot(p, 0.0, "export").bounding_box()[2]
         depth = max(p.depth, math.ceil((dip + FLOOR) / scale))
-        if depth > LIMITS["depth"][1]:
+        if depth > most(p, "depth"):
             # The body is as deep as its slider allows: the pocket gives.
-            depth = LIMITS["depth"][1]
+            depth = most(p, "depth")
             while (
                 dip + FLOOR > depth * scale
-                and p.pocket_depth > LIMITS["pocket_depth"][0]
+                and p.pocket_depth > LEAST["pocket_depth"]
             ):
                 p = replace(p, pocket_depth=p.pocket_depth - 1)
                 dip = -slot(p, 0.0, "export").bounding_box()[2]
@@ -916,9 +933,9 @@ def fit_pocket(requested):
                 return p
             # Too little face over the chamber: a deeper body; too thin a
             # wedge at the lip: less incut (depth does not change an angle).
-            if meat < LIP_MEAT and p.depth < LIMITS["depth"][1]:
+            if meat < LIP_MEAT and p.depth < most(p, "depth"):
                 p = replace(p, depth=p.depth + 1.0)
-            elif p.incut > LIMITS["incut"][0]:
+            elif p.incut > LEAST["incut"]:
                 p = replace(p, incut=p.incut - 1.0)
             else:
                 raise ValueError(
@@ -927,17 +944,17 @@ def fit_pocket(requested):
             continue
         key = "width" if worst[0] >= worst[1] else "height"
         value = getattr(p, key)
-        if value < LIMITS[key][1]:
-            p = replace(p, **{key: min(LIMITS[key][1], value + 1)})
+        if value < most(p, key):
+            p = replace(p, **{key: min(most(p, key), value + 1)})
             continue
         # The body is as big as its slider allows: the opening gives instead.
         opening = "opening_width" if key == "width" else "opening_height"
         current = getattr(p, opening)
-        if current <= LIMITS[opening][0]:
+        if current <= LEAST[opening]:
             raise ValueError(
                 "The opening does not fit this body, even at the largest size the sliders allow. Narrow the opening, lower the lip rounding or reduce the taper."
             )
-        p = replace(p, **{opening: max(LIMITS[opening][0], current - 1)})
+        p = replace(p, **{opening: max(LEAST[opening], current - 1)})
     raise ValueError("The opening does not fit this body.")
 
 
@@ -1040,13 +1057,13 @@ def smaller_opening(p):
     """The opening 2 mm smaller on whichever side has more room above its
     slider's minimum, or None once both sides are at their minimums."""
     room = {
-        key: getattr(p, key) - LIMITS[key][0]
+        key: getattr(p, key) - LEAST[key]
         for key in ("opening_width", "opening_height")
     }
     key = max(room, key=room.get)
     if room[key] <= 0:
         return None
-    return replace(p, **{key: max(LIMITS[key][0], getattr(p, key) - 2)})
+    return replace(p, **{key: max(LEAST[key], getattr(p, key) - 2)})
 
 
 def build(requested, quality="preview"):
@@ -1064,18 +1081,18 @@ def build(requested, quality="preview"):
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
     for _ in range(240):
-        solid, cut, pocketed, profiles, floor = pocket(p, "preview")
+        shaped = cavity(p, "preview")
+        solid, cut, depth = shaped
         if not p.screws:
             break
-        depth = p.depth * p.size / 100
         target = automatic_seat(depth) if p.auto_seat else p.seat_depth
         floors = seat_floors(target, auto=p.auto_seat)
         lowest = floors[-1] if relaxed else floors[0]
         proxy = mounting_proxy(solid, cut, depth)
         grown = replace(
             p,
-            width=min(LIMITS["width"][1], p.width + 2),
-            height=min(LIMITS["height"][1], p.height + 2),
+            width=min(most(p, "width"), p.width + 2),
+            height=min(most(p, "height"), p.height + 2),
         )
         if p.bolt_mount:
             holes = fit_bolt_and_screw(
@@ -1129,8 +1146,9 @@ def build(requested, quality="preview"):
         p = fit_pocket(grown)
     else:
         raise ValueError("Hardware could not fit this body.")
-    if quality == "export":
-        solid, cut, pocketed, profiles, floor = pocket(p, quality)
+    solid, cut, pocketed, profiles, floor = pocket(
+        p, quality, shaped if quality == "preview" else None
+    )
     if holes:
         pocketed = drill(pocketed, holes, pocketed.bounding_box()[5])
     # The body is a Manifold solid throughout, so the shared check reads it

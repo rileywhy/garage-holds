@@ -16,7 +16,7 @@ from tools.hold_mounting import MIN_SEAT, _inside, screw_room
 
 from crimp_engine import geometry as crimp
 from geometry import build, engine_parameters
-from parameters import CONTROLS, PRESETS, Parameters, design_document, parse_parameters
+from parameters import CONTROLS, PRESETS, START, Parameters, design_document, parse_parameters
 
 # The jug-shaped presets; the Handlebar has its own tests (test_handlebar.py).
 JUGS = {name: p for name, p in PRESETS.items() if p.shape == "jug"}
@@ -120,9 +120,8 @@ class GeometryTests(unittest.TestCase):
         from parameters import CONTROLS
 
         controls = {c["key"]: c for c in CONTROLS}
-        for key in ("edge_depth", "grip_quality"):
-            c = controls[key]
-            self.assertEqual(getattr(Parameters(), key), (c["min"] + c["max"]) / 2)
+        c = controls["grip_quality"]
+        self.assertEqual(Parameters().grip_quality, (c["min"] + c["max"]) / 2)
         model = build(
             Parameters(size=140, edge_depth=100, grip_quality=180, bolt_mount=True)
         )
@@ -195,7 +194,12 @@ class GeometryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "screw recess does not fit"):
                     build(
                         parse_parameters(
-                            values | dict(head_diameter=20, auto_spacing=auto_spacing)
+                            values
+                            | dict(
+                                head_diameter=20,
+                                screw_count=2,
+                                auto_spacing=auto_spacing,
+                            )
                         )
                     )
 
@@ -361,6 +365,46 @@ class GeometryTests(unittest.TestCase):
                 )
                 self.assertTrue(loaded.is_watertight)
                 np.testing.assert_allclose(loaded.extents, b.mesh.extents, atol=1e-4)
+
+    def test_the_lab_opens_on_a_jug_a_whole_hand_can_hook(self):
+        # Across how much of its width a 16 mm finger, laid against the
+        # wall, drops at least 15 mm behind the lip.
+        def hooked(p):
+            mesh = build(replace(p, screws=False)).mesh
+            solid = crimp._solid(mesh).rotate((0, 90, 0))
+            width = 0
+            for x in np.arange(mesh.bounds[0, 0] + 1, mesh.bounds[1, 0], 3):
+                a = np.vstack(solid.slice(-x).to_polygons())
+                b = np.roll(a, -1, axis=0)
+                rest = -np.inf
+                for z in np.linspace(0.5, 16, 8):
+                    over = (a[:, 0] - z) * (b[:, 0] - z) < 0
+                    t = (z - a[over, 0]) / (b[over, 0] - a[over, 0])
+                    ys = a[over, 1] + t * (b[over, 1] - a[over, 1])
+                    rest = max(rest, ys.max(initial=-np.inf))
+                width += 3 * (a[:, 1].max() - rest >= 15)
+            return width
+
+        opening = PRESETS[START]
+        self.assertEqual(next(iter(PRESETS)), START)
+        self.assertGreaterEqual(hooked(opening), 85)
+        self.assertLess(hooked(PRESETS["Board jug"]), 60)
+        model = build(opening)
+        self.assertEqual(model.adjusted, {})
+        self.assertEqual(len(model.screws), 4)
+
+    def test_saved_jugs_are_measured_against_unchanged_defaults(self):
+        # Links and saved presets store only what differs from these, so a
+        # new value here reshapes every jug that never touched that slider.
+        # Change the START preset instead.
+        frozen = dict(
+            width=158, edge_depth=57.5, incut=56, lip_radius=10.5, body_height=125,
+            body_rounding=25, end_rounding=19, bow=10.5, taper=0, character=0,
+            end_wrap=115, arc_rise=5, size=100, grip_quality=90, screw_arc=0,
+            screw_count=4, shape="jug", bar_span=100, bar_clearance=45,
+            bar_thickness=32,
+        )
+        self.assertLessEqual(frozen.items(), asdict(Parameters()).items())
 
     def test_default_is_deep_incut_rounded_and_low_projection(self):
         model = build(Parameters())

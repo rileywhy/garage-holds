@@ -13,11 +13,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from geometry import BED, GAP, NECK_BOUNDS, NECK_REACH, build, loft
 from parameters import (
     BASE,
-    STRAIGHT,
     CONTROLS,
     PRESETS,
     SCREW_LENGTH,
     SHAPES,
+    START,
     design_document,
     parse_parameters,
 )
@@ -30,6 +30,25 @@ from tools.hold_mounting import _inside, automatic_seat
 DEEP = os.environ.get("HOLD_TESTS_DEEP") == "1"
 SEED = int(os.environ.get("HOLD_TESTS_SEED", "0"))
 
+# The lab's presets until December 2026: plain blocks, which every link and
+# saved preset from then still asks for, and the measured shapes below.
+STRAIGHT = replace(
+    BASE, width=22, constriction=0, constriction_height=40, edge_radius=4
+)
+PLAIN = {
+    "Finger crack": BASE,
+    "Finger locks": replace(STRAIGHT, width=24, constriction=9, constriction_height=45),
+    "Hand crack": replace(
+        STRAIGHT, width=60, depth=100, edge_radius=7, length=200, side=30, back=12
+    ),
+    "Hand crack, one side": replace(
+        STRAIGHT, shape="half", width=60, depth=100, edge_radius=7, length=200, side=30
+    ),
+    "Fist crack, one side": replace(
+        STRAIGHT, shape="half", width=100, depth=110, edge_radius=8, length=220, side=34
+    ),
+}
+
 # Settings where a recess could open into the crack: thin sides, a crack
 # flared in so its faces lean over the screws, a wandering crack, a
 # constriction beside a screw, locks turned for a roof, a lowered seat, and
@@ -37,13 +56,13 @@ SEED = int(os.environ.get("HOLD_TESTS_SEED", "0"))
 CLOSE = [
     replace(STRAIGHT, side=17, flare=-12, depth=60, edge_radius=2),
     replace(
-        PRESETS["Finger locks"], character=1, seed=5, auto_seat=False, seat_depth=8
+        PLAIN["Finger locks"], character=1, seed=5, auto_seat=False, seat_depth=8
     ),
     replace(
-        PRESETS["Finger locks"], character=1, seed=8, constriction=12, jam_angle=90
+        PLAIN["Finger locks"], character=1, seed=8, constriction=12, jam_angle=90
     ),
-    replace(PRESETS["Hand crack"], bolt_mount=True),
-    replace(PRESETS["Hand crack, one side"], flare=-10, side=40, bolt_mount=True),
+    replace(PLAIN["Hand crack"], bolt_mount=True),
+    replace(PLAIN["Hand crack, one side"], flare=-10, side=40, bolt_mount=True),
     replace(STRAIGHT, flare=12, width=40, depth=60),
     replace(
         STRAIGHT,
@@ -132,7 +151,7 @@ def body(p):
 
 class CrackTests(unittest.TestCase):
     def test_presets_and_exports(self):
-        for name, p in PRESETS.items():
+        for name, p in (PLAIN | PRESETS).items():
             with self.subTest(name=name):
                 a, b = build(p), build(p, "export")
                 self.assertTrue(a.mesh.is_watertight and b.mesh.is_watertight)
@@ -151,7 +170,7 @@ class CrackTests(unittest.TestCase):
                 np.testing.assert_allclose(a.mesh.extents, c.mesh.extents)
 
     def test_block_is_as_wide_deep_and_long_as_asked(self):
-        for p in (STRAIGHT, PRESETS["Hand crack"], replace(STRAIGHT, back=25, side=40)):
+        for p in (STRAIGHT, PLAIN["Hand crack"], replace(STRAIGHT, back=25, side=40)):
             with self.subTest(width=p.width, side=p.side, back=p.back):
                 extents = build(replace(p, screws=False)).mesh.extents
                 self.assertAlmostEqual(extents[0], p.width + 2 * p.side, delta=0.01)
@@ -193,8 +212,8 @@ class CrackTests(unittest.TestCase):
                     xs[1] - xs[0], p.side + (10 if flare < 0 else 50) * tan, delta=0.02
                 )
 
-    def test_default_is_a_short_finger_lock_block(self):
-        # The lab opens on an 80 mm block whose 39 mm crack narrows to
+    def test_older_links_still_mean_the_short_finger_lock_block(self):
+        # Links are written against these defaults: an 80 mm block whose 39 mm crack narrows to
         # 16 mm near its bottom end, so fingers slot in above the narrowing
         # and pull down into it, turned for a 40 degree board.
         self.assertEqual(BASE.jam_angle, 40)
@@ -208,11 +227,82 @@ class CrackTests(unittest.TestCase):
         self.assertAlmostEqual(gap(solid, lowest, z), 16, delta=0.05)
         self.assertGreater(gap(solid, BASE.length / 2 - 8, z), 30)
 
+    def test_the_lab_opens_on_a_lock_turned_for_a_40_degree_board(self):
+        self.assertEqual(next(iter(PRESETS)), START)
+        opening = PRESETS[START]
+        self.assertGreater(opening.constriction, 0)
+        for name, p in PRESETS.items():
+            with self.subTest(name=name):
+                angle = 0 if "Vertical" in name else 90 if "Roof" in name else 40
+                self.assertEqual(p.jam_angle, angle)
+        # The narrowest place sits higher up the wall near the mouth than
+        # deep in, by the angle's tangent; on a vertical wall it is level.
+        for angle in (0, 25, 40, 60):
+            with self.subTest(angle=angle):
+                solid = body(replace(opening, jam_angle=angle, pod=0))
+                ys = np.arange(-34, 34, 0.5)
+                low, high = (
+                    ys[np.argmin([gap(solid, y, z) for y in ys])] for z in (24, 38)
+                )
+                self.assertAlmostEqual(
+                    high - low, 14 * math.tan(math.radians(angle)), delta=1.6
+                )
+
+    def test_the_presets_are_lighter_and_stiffer_than_plain_blocks(self):
+        # Each side is a cantilever off the back that a jam pushes out at the
+        # mouth. How far it bends, against the plain block it replaced.
+        def weight_and_flex(p):
+            model = build(replace(p, screws=False))
+            solid, stiffness = body(p), 0.0
+            for y in np.arange(-p.length / 2 + 3, p.length / 2 - 3, 6):
+                bend = 0.0
+                front = p.back + p.depth * 0.9
+                for z in np.arange(p.back + 1, front, 3):
+                    xs = across(solid, y, z)
+                    if len(xs) == 4:
+                        bend += (front - z) ** 2 / (xs[1] - xs[0]) ** 3
+                stiffness += 1 / bend
+            return model.mesh.volume, 1 / stiffness
+
+        for name, plain in ((START, "Finger crack"), ("Hand jam", "Hand crack")):
+            with self.subTest(name=name):
+                volume, flex = weight_and_flex(PRESETS[name])
+                was_volume, was_flex = weight_and_flex(PLAIN[plain])
+                self.assertLess(volume, 0.95 * was_volume)
+                self.assertLess(flex, 0.95 * was_flex)
+
+    def test_locks_and_pods_share_out_the_length(self):
+        # Two locks, each narrowing the crack by the constriction, and the
+        # pod between them opening it by the pod.
+        p = replace(
+            STRAIGHT, width=30, length=160, side=30, jam_angle=0, locks=2,
+            constriction=12, constriction_length=40, constriction_height=50, pod=8,
+        )
+        solid = body(p)
+        z = p.back + p.depth / 2
+        for y in (-40, 40):
+            self.assertAlmostEqual(gap(solid, y, z), 18, delta=0.15)
+        self.assertAlmostEqual(gap(solid, 0, z), 38, delta=0.1)
+        # A pod wider than the sides can spare eases, and is reported.
+        thin = build(replace(p, side=14, pod=30, screws=False))
+        self.assertEqual(set(thin.adjusted), {"pod"})
+
+    def test_every_shaped_setting_exports_a_closed_solid(self):
+        ends = dict(body_slope=(0, 30), body_rounding=(0, 40), end_rounding=(0, 50))
+        for shape in SHAPES:
+            for key, values in ends.items():
+                for value in values:
+                    with self.subTest(shape=shape, key=key, value=value):
+                        p = replace(PRESETS[START], shape=shape, side=28, **{key: value})
+                        model = build(p, "export")
+                        self.assertTrue(model.mesh.is_watertight)
+                        self.assertEqual(model.holes, build(p).holes)
+
     def test_constriction_narrows_a_stretch(self):
         # Turned for a vertical wall, the crack narrows by the constriction
         # at its height and is back to its width a crack width or so either
         # side of it, all the way in.
-        p = replace(PRESETS["Finger locks"], jam_angle=0)
+        p = replace(PLAIN["Finger locks"], jam_angle=0)
         solid = body(p)
         middle = p.length * (p.constriction_height / 100 - 0.5)
         z = p.back + p.depth / 2
@@ -232,7 +322,7 @@ class CrackTests(unittest.TestCase):
         # crack on a vertical wall: so on a wall that steep, your weight
         # pulls square into the lock. At 90, for a roof, the line lies
         # along the wall halfway in.
-        p = replace(PRESETS["Finger locks"], length=160, depth=60, screws=False)
+        p = replace(PLAIN["Finger locks"], length=160, depth=60, screws=False)
         reach = float(np.clip(NECK_REACH * p.width, *NECK_BOUNDS))
         middle = np.array(
             (p.length * (p.constriction_height / 100 - 0.5), p.back + p.depth / 2)
@@ -272,11 +362,11 @@ class CrackTests(unittest.TestCase):
         # body with the screws it has turned for a vertical wall.
         for p in (
             BASE,
-            replace(PRESETS["Finger locks"], character=1, seed=5),
+            replace(PLAIN["Finger locks"], character=1, seed=5),
             replace(
-                PRESETS["Hand crack, one side"], character=1, seed=2, constriction=10
+                PLAIN["Hand crack, one side"], character=1, seed=2, constriction=10
             ),
-            replace(PRESETS["Hand crack"], bolt_mount=True, constriction=20),
+            replace(PLAIN["Hand crack"], bolt_mount=True, constriction=20),
         ):
             square = build(replace(p, jam_angle=0))
             for angle in (15, 30, 45, 60, 75, 90) if DEEP else (45, 90):
@@ -352,7 +442,7 @@ class CrackTests(unittest.TestCase):
     def test_one_side_is_the_left_of_a_crack(self):
         # One side has no floor: its face runs to the wall and the width
         # of the crack it makes with its pair is the mounting's to set.
-        p = PRESETS["Hand crack, one side"]
+        p = PLAIN["Hand crack, one side"]
         model = build(replace(p, screws=False))
         extents = model.mesh.extents
         self.assertAlmostEqual(extents[0], p.side, delta=0.01)
@@ -411,18 +501,26 @@ class CrackTests(unittest.TestCase):
         # side; asked for by hand, they are refused in words.
         short = build(replace(STRAIGHT, length=80, side=18, edge_radius=1))
         self.assertGreaterEqual(short.parameters.screw_count, 1)
+        # Sides too thin for their screws thicken, and say so.
+        thin = build(replace(STRAIGHT, side=12))
+        self.assertEqual(set(thin.adjusted), {"side"})
+        self.assertGreater(thin.parameters.side, 12)
         with self.assertRaisesRegex(ValueError, "fit"):
             build(
                 replace(
-                    STRAIGHT, length=80, auto_screw_count=False, screw_count=4, side=15
+                    STRAIGHT,
+                    length=50,
+                    auto_screw_count=False,
+                    screw_count=4,
+                    head_diameter=18,
                 )
             )
 
     def test_bolt_goes_through_the_floor(self):
         # A block's bolt sits in the crack's floor, its head below the
         # floor, and its anti-rotation screw in a side down the crack from
-        # it. A finger crack's floor has no room for one.
-        p = replace(PRESETS["Hand crack"], bolt_mount=True)
+        # it. A finger crack's floor has no room for one
+        p = replace(PLAIN["Hand crack"], bolt_mount=True)
         model = build(p)
         bolt = next(h for h in model.holes if h.bolt)
         screw = next(h for h in model.holes if not h.bolt)
@@ -430,10 +528,16 @@ class CrackTests(unittest.TestCase):
         self.assertLess(bolt.seat, p.back)
         self.assertGreater(abs(screw.x), p.width / 2)
         self.assertLess(screw.y, bolt.y)
-        with self.assertRaisesRegex(ValueError, "fit"):
-            build(replace(STRAIGHT, bolt_mount=True))
+        # there: it goes through one side, which thickens to take it, and
+        # the screw through the other.
+        narrow = build(replace(STRAIGHT, bolt_mount=True))
+        bolt = next(h for h in narrow.holes if h.bolt)
+        screw = next(h for h in narrow.holes if not h.bolt)
+        self.assertGreater(bolt.x, STRAIGHT.width / 2)
+        self.assertLess(screw.x, -STRAIGHT.width / 2)
+        self.assertEqual(set(narrow.adjusted), {"side"})
         # One side takes its bolt in its middle.
-        one = build(replace(PRESETS["Fist crack, one side"], side=45, bolt_mount=True))
+        one = build(replace(PLAIN["Fist crack, one side"], side=45, bolt_mount=True))
         self.assertEqual(sum(h.bolt for h in one.holes), 1)
 
     def test_recesses_stay_enclosed_clear_of_the_crack(self):
@@ -474,9 +578,9 @@ class CrackTests(unittest.TestCase):
         # far below the viewer's 60 degree crease angle.
         for p in (
             STRAIGHT,
-            PRESETS["Finger locks"],
+            PLAIN["Finger locks"],
             replace(STRAIGHT, character=1, seed=9, flare=8, width=30),
-            PRESETS["Hand crack, one side"],
+            PLAIN["Hand crack, one side"],
         ):
             with self.subTest(values=asdict(p)):
                 mesh = body(p).to_mesh()
@@ -555,7 +659,7 @@ class CrackTests(unittest.TestCase):
         self.assertGreaterEqual(rebuilt, 2 + count // 2)
 
     def test_manual_seat_survives_turning_screws_off(self):
-        for p in PRESETS.values():
+        for p in (PLAIN | PRESETS).values():
             model = build(replace(p, screws=False, auto_seat=False, seat_depth=9))
             self.assertTrue(model.mesh.is_watertight)
             self.assertEqual(model.holes, [])
@@ -564,7 +668,7 @@ class CrackTests(unittest.TestCase):
     def test_automatic_seat_follows_the_depth(self):
         # Each screw head sits SEAT_SHARE of the block's depth off the
         # wall, and never more than SEAT_MAX.
-        for name, p in PRESETS.items():
+        for name, p in (PLAIN | PRESETS).items():
             with self.subTest(name=name):
                 depth = p.depth + (p.back if p.shape == "block" else 0)
                 seat = automatic_seat(depth)
@@ -582,8 +686,9 @@ class CrackTests(unittest.TestCase):
         p = replace(STRAIGHT, side=12, edge_radius=15, screws=False)
         limits = build(p).preview()["control_limits"]
         self.assertLess(limits["edge_radius"], 15)
-        self.assertEqual(
-            build(replace(STRAIGHT, side=50, depth=80)).preview()["control_limits"], {}
+        self.assertNotIn(
+            "edge_radius",
+            build(replace(STRAIGHT, side=50, depth=80)).preview()["control_limits"],
         )
         # With holes on it also leaves each side room for its screws, so
         # rounding the edges never turns them away.
@@ -591,10 +696,12 @@ class CrackTests(unittest.TestCase):
         self.assertEqual(len(rounded.holes), 4)
         self.assertLess(rounded.preview()["control_limits"]["edge_radius"], 6)
         self.assertEqual(rounded.adjusted, {})
-        for name, p in PRESETS.items():
+        for name, p in (PLAIN | PRESETS).items():
             with self.subTest(name=name):
                 limits = build(p).preview()["control_limits"]
                 self.assertGreaterEqual(limits.get("edge_radius", 15), p.edge_radius)
+                for key in ("body_rounding", "end_rounding"):
+                    self.assertGreaterEqual(limits.get(key, 50), getattr(p, key), key)
 
     def test_validation(self):
         for values in (

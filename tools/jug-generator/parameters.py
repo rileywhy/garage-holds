@@ -71,8 +71,8 @@ CONTROLS[:0] = [
         key="size",
         label="Overall size",
         group="Grip",
-        min=75,
-        max=140,
+        min=50,
+        max=160,
         step=1,
         unit="%",
         help="Scales the whole hold around the selected preset. Screw hole diameters stay the same.",
@@ -92,7 +92,7 @@ CONTROLS[:0] = [
         label="Grip reach",
         group="Grip",
         min=15,
-        max=100,
+        max=140,
         step=0.5,
         unit="mm",
         help="Lengthens the gripping section outward from the wall. Separate from the curve of the arch.",
@@ -102,7 +102,7 @@ CONTROLS[:0] = [
         label="Arc rise",
         group="Grip",
         min=0,
-        max=25,
+        max=40,
         step=0.5,
         unit="mm",
         help="Raises the middle of the arch farther from the wall, keeping its ends flush.",
@@ -111,8 +111,8 @@ CONTROLS[:0] = [
         key="lip_radius",
         label="Lip comfort",
         group="Grip",
-        min=4,
-        max=18,
+        min=2,
+        max=20,
         step=0.5,
         unit="mm",
         help="Rounds the contact edge. Higher is softer and uses more of the usable grip.",
@@ -135,8 +135,8 @@ CONTROLS += [
         key="bar_span",
         label="Hand room",
         group="Grip",
-        min=80,
-        max=160,
+        min=60,
+        max=240,
         step=1,
         unit="mm",
         help="Across the opening between the feet, at the wall. About 90 mm takes four fingers; more leaves room for a second hand.",
@@ -145,8 +145,8 @@ CONTROLS += [
         key="bar_clearance",
         label="Finger gap",
         group="Grip",
-        min=30,
-        max=70,
+        min=25,
+        max=90,
         step=0.5,
         unit="mm",
         help="From the wall to the underside of the bar at its middle. 45 mm lets gloved or taped fingers wrap all the way round.",
@@ -155,8 +155,8 @@ CONTROLS += [
         key="bar_thickness",
         label="Bar thickness",
         group="Grip",
-        min=24,
-        max=44,
+        min=20,
+        max=55,
         step=0.5,
         unit="mm",
         help="Across the bar at its middle, out from the wall; it is 15% wider up the wall. Around 32 mm closes comfortably in most hands; thicker is friendlier on the skin but harder to wrap.",
@@ -169,7 +169,28 @@ CONTROLS.append(
         help="Zero keeps every screw as high as it fits, which holds best. More moves the inner screws down, away from the lip. Outer screws stay put; available material limits the offset.",
     )
 )
+# The preset the lab opens on: a full-width bucket. The Board jug's strong
+# wrap leaves about 45 mm of its width deep enough to hook a finger behind;
+# this keeps about 95 mm, a whole hand, under a deeper lip.
+#
+# It is a preset rather than new Parameters() defaults on purpose. Links and
+# saved presets store only what differs from the defaults, so changing those
+# would reshape every jug already shared.
+START = "Bucket jug"
 PRESETS = {
+    START: Parameters(
+        width=134,
+        edge_depth=76,
+        grip_quality=115,
+        incut=20 + 36 + 25 * 4 / 90,
+        lip_radius=13,
+        body_height=157,
+        body_rounding=30,
+        end_rounding=28,
+        bow=0,
+        end_wrap=25,
+        arc_rise=2,
+    ),
     "Board jug": Parameters(),
     # About 12% larger than before, with a much longer reach and more bite:
     # the trough behind the lip is twice as deep. Arc rise stretches the
@@ -279,6 +300,7 @@ def schema():
             for c in CONTROLS
         ],
         presets={name: asdict(p) for name, p in PRESETS.items()},
+        start=START,
         shapes=SHAPES,
         # A handlebar's middle stands off the wall: there is nothing for a
         # centre bolt to go through.

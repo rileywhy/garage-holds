@@ -50,11 +50,17 @@ class CrackScaleTests(unittest.TestCase):
             replace(BASE, size=140, width=110, side=40),
             replace(BASE, size=140, length=200, shape="half"),
         ):
-            with (
-                self.subTest(parameters=p),
-                self.assertRaisesRegex(ValueError, "printer bed"),
-            ):
-                build(p)
+            # Too big for the bed at this scale: held to the most that fits,
+            # reported, and the slider told.
+            with self.subTest(parameters=p):
+                fitted = build(p)
+                self.assertLessEqual(fitted.mesh.extents[:2].max(), BED + 1e-4)
+                self.assertEqual(set(fitted.adjusted), {"size"})
+                self.assertEqual(
+                    fitted.preview()["control_limits"]["size"], fitted.parameters.size
+                )
+                reopened = build(fitted.parameters)
+                self.assertEqual(reopened.adjusted, {})
         p = replace(BASE, size=140, width=110, side=27, depth=90, flare=-15)
         fitted = build(p)
         self.assertLessEqual(fitted.mesh.extents[0], BED + 1e-4)

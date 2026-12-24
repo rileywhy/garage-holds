@@ -13,10 +13,10 @@ import trimesh
 
 if __package__:
     from .crimp_engine import geometry as crimp
-    from .parameters import CONTROLS, parse_parameters
+    from .parameters import parse_parameters
 else:
     from crimp_engine import geometry as crimp
-    from parameters import CONTROLS, parse_parameters
+    from parameters import parse_parameters
 
 from tools.hold_mounting import (
     FOOT_SEAT_FLOOR,
@@ -298,6 +298,10 @@ class Model:
         )
 
 
+# How far a foothold may grow for its hardware, before scale.
+GROWTH = {"width": 110, "body_height": 240, "edge_depth": 45}
+
+
 def _seat_target(p):
     """The seat a foothold aims for: 40% of its scaled edge, or the seat
     set by hand."""
@@ -329,7 +333,9 @@ def build(requested, quality="preview"):
     # allow: the design carries the settings built, and a reopened design
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
-    limits = {control["key"]: control["max"] for control in CONTROLS}
+    # Nor past GROWTH, however far the sliders go: a hold that grew to its
+    # cap must reopen as the same hold.
+    limits = {key: max(cap, getattr(p, key)) for key, cap in GROWTH.items()}
     for attempt in range(240):
         solid, profile, radius = body(p, "preview")
         if not p.screws:

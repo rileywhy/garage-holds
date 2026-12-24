@@ -151,6 +151,7 @@ def _room(
     *,
     above_head=2.0,
     check_mid_shank=True,
+    sections=None,
 ):
     cone = 0 if bolt else (head - shank) / 2
     # One clearance for the shank and head alike, or a (shank, head) pair.
@@ -166,14 +167,29 @@ def _room(
     if check_mid_shank:
         checks.append((seat / 2, shank_inset))
     checks.extend(((seat + 0.5, head_inset), (seat + cone + above_head, head_inset)))
+    # A search tries many seats on one solid, and they share slices: a
+    # caller keeps them in sections, a dict used with that solid only.
+    if sections is None:
+        sections = {}
     region = None
     for z, margin in checks:
-        section = solid.slice(z).offset(-margin, manifold.JoinType.Round, 2, 32)
+        z = float(z)
+        section = sections.get((z, margin))
+        if section is None:
+            whole = sections.get(z)
+            if whole is None:
+                whole = sections[z] = solid.slice(z)
+            section = whole.offset(-margin, manifold.JoinType.Round, 2, 32)
+            sections[(z, margin)] = section
         region = section if region is None else region ^ section
+        if region.is_empty():
+            return []
     return region.to_polygons()
 
 
-def screw_room(p, solid, seat, *, edge_clearance=None, shallow_row=False):
+def screw_room(
+    p, solid, seat, *, edge_clearance=None, shallow_row=False, sections=None
+):
     # Crimp and jug rows have historically sampled just above the mouth
     # of the recess, so shallow rails can still mount at their usable seat.
     return _room(
@@ -185,6 +201,7 @@ def screw_room(p, solid, seat, *, edge_clearance=None, shallow_row=False):
         edge_clearance,
         above_head=0.5 if shallow_row else 2.0,
         check_mid_shank=not shallow_row or edge_clearance is not None,
+        sections=sections,
     )
 
 
@@ -264,24 +281,31 @@ def fit_bolt_and_screw(
     xx, yy = np.meshgrid(xs, np.linspace(lo[1], hi[1], 45))
     points = np.column_stack((xx.ravel(), yy.ravel()))
     points = np.vstack((points, bolt_target[None, :]))
-    on_line = np.abs(points[:, 0] - bolt_target[0]) < 1e-6
+    line = points[np.abs(points[:, 0] - bolt_target[0]) < 1e-6]
+    sections = {}
     requested_seat = target
     if layout_target is not None:
         target = layout_target
     seats = np.arange(max(floor, min(target, hi[2] - 3)), floor - 0.1, -0.5)
     for seat in seats:
-        fits = _inside(
-            points,
-            _room(
-                solid,
-                p.bolt_diameter,
-                p.bolt_head_diameter,
-                seat,
-                True,
-                edge_clearance,
-            ),
-        )
-        bolts = points[fits & on_line]
+        # The bolt is the harder one to place: without a spot for it on its
+        # line, this seat needs no look at the screw.
+        bolts = line[
+            _inside(
+                line,
+                _room(
+                    solid,
+                    p.bolt_diameter,
+                    p.bolt_head_diameter,
+                    seat,
+                    True,
+                    edge_clearance,
+                    sections=sections,
+                ),
+            )
+        ]
+        if not len(bolts):
+            continue
         screws = points[
             _inside(
                 points,
@@ -292,10 +316,11 @@ def fit_bolt_and_screw(
                     seat,
                     False,
                     edge_clearance,
+                    sections=sections,
                 ),
             )
         ]
-        if not len(bolts) or not len(screws):
+        if not len(screws):
             continue
         # Up or down the line, nearest the centre.
         order = np.argsort(np.abs(bolts[:, 1] - bolt_target[1]))
@@ -374,10 +399,19 @@ def screw_layout(p, solid, target, targets=None, *, floor):
         )
         if p.screw_count == 3:
             targets.append((0, lo[1] * 0.55))
+    sections = {}
     for seat in np.arange(max(floor, target), floor - 0.1, -0.5):
         eligible = points[
             _inside(
-                points, _room(solid, p.shank_diameter, p.head_diameter, seat, False)
+                points,
+                _room(
+                    solid,
+                    p.shank_diameter,
+                    p.head_diameter,
+                    seat,
+                    False,
+                    sections=sections,
+                ),
             )
         ]
         if not len(eligible):

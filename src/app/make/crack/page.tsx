@@ -29,11 +29,11 @@ export default async function CrackLabPage() {
         </p>
         <h1>Crack Lab</h1>
         <p>
-          A crack to jam fingers, hands or fists in. Set its width and depth,
-          flare it or add a constriction for locks, turn the locks for a steep
-          board or a roof, then export an STL: one block, or one side to print
-          twice and mount apart. It prints on its back and stands tall, so keep
-          the guide&rsquo;s{" "}
+          A crack to jam fingers, hands or fists in. Set your board&rsquo;s
+          angle and the locks turn to match, from vertical through a 40° board
+          to a roof. Then set the width, depth and locks and export an STL: one
+          block, or one side to print twice and mount apart. It prints on its
+          back and stands tall, so keep the guide&rsquo;s{" "}
           <Link href="/how-to-3d-print-climbing-holds#settings">
             walls and vertical shell thickness
           </Link>

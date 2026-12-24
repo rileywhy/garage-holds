@@ -22,6 +22,11 @@ class Parameters:
     constriction_height: float = 15
     jam_angle: float = 40
     edge_radius: float = 5
+    # More than one lock along the crack, how long each is (0 follows the
+    # crack's width) and pods that open it up between them.
+    locks: int = 1
+    constriction_length: float = 0
+    pod: float = 0
     # The block: one piece with the crack through it, or one side of a
     # crack to print twice.
     shape: str = "block"
@@ -30,6 +35,11 @@ class Parameters:
     back: float = 10
     character: float = 0
     seed: int = 0
+    # The outside: sides that lean in from a wide foot, a rounded front and
+    # rounded ends. Zero leaves the plain block every older link means.
+    body_slope: float = 0
+    body_rounding: float = 0
+    end_rounding: float = 0
     # Mounting, shared with the other labs. Screws run in a line up each
     # side; a longer crack takes more (see SCREW_LENGTH).
     auto_screw_count: bool = True
@@ -65,8 +75,8 @@ CONTROLS = [
         "width",
         "Crack width",
         "Grip",
-        12,
-        120,
+        10,
+        130,
         1,
         "mm",
         "Across the mouth of the crack. Thin fingers jam around 15 mm (a #0.3 Camalot), fingers 20–25 (#0.4 to #0.5), hands 55–70 (#2 to #3) and fists 90–110 (#4).",
@@ -76,7 +86,7 @@ CONTROLS = [
         "depth",
         "Crack depth",
         "Grip",
-        20,
+        15,
         140,
         1,
         "mm",
@@ -86,8 +96,8 @@ CONTROLS = [
         "flare",
         "Flare",
         "Grip",
-        -15,
-        20,
+        -20,
+        25,
         0.5,
         "°",
         "Each face's lean. Positive flares the crack out, wider at its mouth than inside; negative flares it in, wider inside, so a jam locks behind the mouth, and the block widens to keep its sides. Eased when the crack would close up or the block would outgrow a 256 mm bed.",
@@ -97,7 +107,7 @@ CONTROLS = [
         "Constriction",
         "Grip",
         0,
-        30,
+        45,
         0.5,
         "mm",
         "Narrows the crack by this much over a short stretch partway along it, for locks: slot in above it and pull down into it. Two printed sides take half each. Eased when the crack would close up.",
@@ -106,21 +116,54 @@ CONTROLS = [
         "constriction_height",
         "Constriction height",
         "Grip",
-        15,
-        85,
+        0,
+        100,
         1,
         "%",
-        "Where the constriction sits, as a share of the length from the bottom end.",
+        "Where each lock sits in its share of the length, from the bottom.",
+        needs=["constriction", "pod"],
     ),
     control(
         "jam_angle",
-        "Jam angle",
+        "Board angle",
         "Grip",
         0,
         90,
         1,
         "°",
-        "Set the angle of your wall: 0° is vertical and 90° is a roof. This turns the lock inside the exported crack and tilts the board preview. For a straight crack, add constriction or increase character to give the lock a shape to turn.",
+        "How far your board overhangs: 40° for a standard board, 0° for a vertical wall, 90° for a roof. Turns the locks inside the crack so your weight pulls square into them, and tilts the board preview. A straight crack has nothing to turn: give it a constriction, pods or some wander.",
+    ),
+    control(
+        "locks",
+        "Locks",
+        "Grip",
+        1,
+        4,
+        1,
+        "",
+        "How many places the crack narrows, spread evenly along it. Two let you change hands without letting go of the lock.",
+        needs=["constriction", "pod"],
+    ),
+    control(
+        "constriction_length",
+        "Lock length",
+        "Grip",
+        0,
+        120,
+        1,
+        "mm",
+        "How long a stretch each lock takes to narrow and open again. Short is a sharp, positive lock; long is a gentle squeeze. 0 follows the crack's width.",
+        needs=["constriction"],
+    ),
+    control(
+        "pod",
+        "Pods",
+        "Grip",
+        0,
+        30,
+        0.5,
+        "mm",
+        "Opens the crack this much wider between the locks, so fingers or a hand drop in easily and then pull down into the lock.",
     ),
     control(
         "edge_radius",
@@ -136,7 +179,7 @@ CONTROLS = [
         "length",
         "Length",
         "Shape",
-        80,
+        50,
         240,
         1,
         "mm",
@@ -146,8 +189,8 @@ CONTROLS = [
         "side",
         "Side thickness",
         "Shape",
-        12,
-        55,
+        10,
+        60,
         0.5,
         "mm",
         "Each side of the crack, from its face to the outside, where it is thinnest: at the mouth, or at the floor of a crack flared in. The screws run through the sides.",
@@ -164,14 +207,44 @@ CONTROLS = [
         shapes=["block"],
     ),
     control(
+        "body_slope",
+        "Side slope",
+        "Shape",
+        0,
+        30,
+        1,
+        "°",
+        "Leans the outsides in from a wide foot to a slim front. The sides bend at the foot when you jam, so this stiffens them for less plastic than thicker sides.",
+    ),
+    control(
+        "body_rounding",
+        "Body rounding",
+        "Shape",
+        0,
+        40,
+        0.5,
+        "mm",
+        "Rounds the outside front edges and lets the front fall away at both ends. Saves plastic where it does no work, and is kinder to the back of your hand.",
+    ),
+    control(
+        "end_rounding",
+        "End rounding",
+        "Shape",
+        0,
+        50,
+        0.5,
+        "mm",
+        "Rounds the four corners of the outline on the wall, as far as the sides allow.",
+    ),
+    control(
         "character",
         "Wander",
         "Shape",
         0,
-        1,
+        2.5,
         0.05,
         "",
-        "Seeded waviness: the crack wanders side to side along its length and keeps its width. Zero runs it straight.",
+        "Seeded waviness: the crack wanders side to side along its length and keeps its width. Zero runs it straight; thin sides limit it.",
     ),
     control(
         "screw_count",
@@ -203,50 +276,73 @@ SCREW_LENGTH = 180
 SCREW_STEP = 60
 SHAPES = {"block": "One block", "half": "One side (print two)"}
 
+# What links and saved presets are written against: they store only what
+# differs from these, so a new value here would reshape cracks people have
+# already made. The lab opens on START instead.
 BASE = Parameters()
-# A plain finger crack, parallel and the same width all the way along: the
-# start of the other presets. Finger cracks stay short, as the default is;
-# only hand and fist cracks need the length and depth a hand goes into.
-STRAIGHT = replace(
-    BASE, width=22, constriction=0, constriction_height=40, edge_radius=4
+# Board climbing first: every lock is turned for a 40 degree board unless
+# its name says otherwise, so your weight pulls square into it, and every
+# straight run opens into a pod you can reach into from below.
+#
+# A crack's sides are cantilevers: a jam bends them at the foot. So they are
+# broad there and slim at the front, and the plain corners are gone, which
+# makes each of these lighter and stiffer than a block of the same crack.
+FINGER = replace(
+    BASE,
+    width=32,
+    depth=45,
+    constriction=16,
+    constriction_height=35,
+    pod=6,
+    edge_radius=6,
+    length=88,
+    side=20,
+    back=9,
+    body_slope=12,
+    body_rounding=18,
+    end_rounding=10,
 )
+HAND = replace(
+    FINGER,
+    width=62,
+    depth=80,
+    pod=8,
+    edge_radius=9,
+    length=150,
+    back=10,
+    body_rounding=20,
+    end_rounding=9,
+)
+START = "Finger lock"
 # Each preset fits as written: nothing has to ease.
 PRESETS = {
-    "Finger crack": BASE,
-    "Parallel fingers": STRAIGHT,
-    "Thin fingers": replace(STRAIGHT, width=15, depth=45, edge_radius=3),
-    # A gentler constriction, a little below the middle.
-    "Finger locks": replace(STRAIGHT, width=24, constriction=9, constriction_height=45),
-    "Flared fingers": replace(STRAIGHT, width=32, depth=45, flare=10, edge_radius=5),
-    "Hand crack": replace(
-        STRAIGHT,
-        width=60,
-        depth=100,
-        edge_radius=7,
-        length=200,
-        side=30,
-        back=12,
+    START: FINGER,
+    "Two finger locks": replace(
+        FINGER,
+        locks=2,
+        constriction_length=40,
+        length=140,
+        side=18,
+        body_slope=14,
+        end_rounding=8,
     ),
+    "Thin finger lock": replace(
+        FINGER, width=24, depth=38, constriction=11, pod=5, edge_radius=4
+    ),
+    "Straight fingers": replace(
+        FINGER, width=22, constriction=0, pod=0, end_rounding=12
+    ),
+    "Hand jam": HAND,
     # Wide cracks make a big block; two printed sides, mounted apart, make
     # the same crack from less plastic and fit a smaller bed.
-    "Hand crack, one side": replace(
-        STRAIGHT,
-        shape="half",
-        width=60,
-        depth=100,
-        edge_radius=7,
-        length=200,
-        side=30,
+    "Hand jam, one side": replace(HAND, shape="half", side=30, body_slope=10, end_rounding=18),
+    "Fist jam, one side": replace(
+        HAND, shape="half", width=100, depth=95, length=170, side=32, body_slope=10,
+        end_rounding=20,
     ),
-    "Fist crack, one side": replace(
-        STRAIGHT,
-        shape="half",
-        width=100,
-        depth=110,
-        edge_radius=8,
-        length=220,
-        side=34,
-    ),
+    "Vertical finger lock": replace(FINGER, jam_angle=0),
+    "Vertical hand jam": replace(HAND, jam_angle=0),
+    "Roof hand jam": replace(HAND, jam_angle=90),
 }
 
 
@@ -279,7 +375,7 @@ def parse_parameters(values):
         if not finite_number(value):
             raise ValueError(f"{key} must be a finite number.")
         data[key] = max(item["min"], min(item["max"], value))
-    for key in ("seed", "screw_count"):
+    for key in ("seed", "screw_count", "locks"):
         if int(data[key]) != data[key]:
             raise ValueError(f"{key} must be a whole number.")
         data[key] = int(data[key])
@@ -297,6 +393,7 @@ def schema():
         label="Crack Lab",
         defaults=asdict(BASE),
         presets={key: asdict(value) for key, value in PRESETS.items()},
+        start=START,
         shapes=SHAPES,
         shapeLabel="Form",
         autoScrewCount=True,
