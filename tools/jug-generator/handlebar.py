@@ -37,6 +37,10 @@ FOOT_WIDTH_SHARE = 1.5
 # two heads on one foot.
 HEAD_MARGIN = 5.0
 HEAD_GAP = 6.0
+# The pair then spreads up and down the foot as far as this much plastic
+# around each head allows: the higher the top screw, the less a pull on the
+# bar levers it out of the wall.
+SPREAD_MARGIN = 2.0
 SCREWS_PER_FOOT = 2
 
 
@@ -114,8 +118,24 @@ def _tube(rings):
 
 
 def screw_spacing(head_diameter):
-    """Centre to centre, up the wall, of a foot's two screws."""
+    """The least a foot's two screws stand apart, centre to centre up the
+    wall. It sizes the foot; the screws then spread to fill it."""
     return head_diameter + HEAD_GAP
+
+
+def _spread(solid, x, spacing, shank, head, seat):
+    """How far apart a foot's two screws can stand at this x."""
+    cone = (head - shank) / 2
+    room = None
+    for z, radius in ((0.5, shank / 2), (seat / 2, shank / 2), (seat + 0.5, head / 2), (seat + cone + 0.5, head / 2)):
+        section = solid.slice(z).offset(-(radius + SPREAD_MARGIN), manifold.JoinType.Round, 2, 32)
+        room = section if room is None else room ^ section
+    for half in np.arange(spacing, spacing / 2, -0.25):
+        # A sliver at each hole: the point is inside where all of it is.
+        probe = manifold.CrossSection.square((0.02, 2 * half), True).translate((x, 0))
+        if (probe - room).is_empty():
+            return float(2 * half)
+    return spacing
 
 
 def build(
@@ -155,11 +175,13 @@ def build(
         # Toward the outside of each foot, where the leg curves away above
         # the seat, so the head recess opens out of the shoulder soon.
         offset = max(0.0, a_foot - head_diameter / 2 - HEAD_MARGIN) * 0.6
+        x = cx + offset
+        spacing = _spread(solid, x, spacing, shank_diameter, head_diameter, seat)
         for side in (-1, 1):
             for y in (-spacing / 2, spacing / 2):
                 holes.append(
                     Hole(
-                        x=side * (cx + offset),
+                        x=side * x,
                         y=y,
                         shank=shank_diameter,
                         head=head_diameter,

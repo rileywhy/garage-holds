@@ -394,7 +394,14 @@ JUG_BODY_SEAT = 12.0
 # lab does, and 5 mm around each head recess. The back of a jug tapers in
 # toward the wall, so a 5 mm shank margin there held the outer screws well
 # below the wings, where they lever best against a pull (see build).
+#
+# These margins only decide whether a body takes the row, and so how tall it
+# must be: changing them would change the outside of saved jugs. The holes
+# are then drilled as high as JUG_LIFT_CLEARANCE lets them go. Its 2 mm
+# around a head is still more than the 1.5 mm the other labs keep; the 5 mm
+# held a wrapped jug's outer screws up to 10 mm lower.
 JUG_ROW_CLEARANCE = (2.0, 5.0)
+JUG_LIFT_CLEARANCE = (2.0, 2.0)
 
 
 def automatic_seat(p: Parameters) -> float:
@@ -708,17 +715,19 @@ def _build(
             raise _NoRoomForScrews()
         arc_passes = (True, False) if jug else (False,)
         selected_room = None
-        rooms: dict[float, list] = {}
+        rooms: dict[tuple, list] = {}
         sections: dict = {}
+        lifted = JUG_LIFT_CLEARANCE if jug else None
+        fitting = JUG_ROW_CLEARANCE if jug else None
 
-        def room_at(seat: float) -> list:
-            key = round(float(seat), 6)
+        def room_at(seat: float, clearance=fitting) -> list:
+            key = (round(float(seat), 6), clearance)
             if key not in rooms:
                 rooms[key] = screw_room(
                     p,
                     mounting_solid,
                     float(seat),
-                    edge_clearance=JUG_ROW_CLEARANCE if jug else None,
+                    edge_clearance=clearance,
                     shallow_row=True,
                     sections=sections,
                 )
@@ -731,7 +740,7 @@ def _build(
             room_polygons = room_at(seat)
             widest = _screw_positions(
                 p, mounting_solid, float(seat), limit_candidates,
-                edge_clearance=JUG_ROW_CLEARANCE if jug else None,
+                edge_clearance=fitting,
                 arc_bias=screw_arc if jug else 6.0,
                 room_polygons=room_polygons,
             )
@@ -747,7 +756,7 @@ def _build(
                     p, jug=jug or end_wrap > 0,
                     mounting_width=mounting_width, spans=refine_spans,
                 ),
-                edge_clearance=JUG_ROW_CLEARANCE if jug else None,
+                edge_clearance=fitting,
                 arc_bias=screw_arc if jug else 6.0,
                 room_polygons=room_polygons,
             )
@@ -764,7 +773,7 @@ def _build(
                     room_polygons = room_at(seat)
                     screws = _screw_positions(
                         p, mounting_solid, float(seat), rows,
-                        edge_clearance=JUG_ROW_CLEARANCE if jug else None,
+                        edge_clearance=fitting,
                         arc_bias=6.0 if jug else screw_arc,
                         require_arc=require_arc,
                         room_polygons=room_polygons,
@@ -815,60 +824,51 @@ def _build(
                     candidates = fitted_candidates
         if not screws:
             raise _NoRoomForScrews()
-        # The span the slider may reach is found once, at the seat used,
-        # rather than at every seat visited on the way down.
-        spacing_limit = widest_span(seat)
+        if jug:
+            # A jug is levered off the wall about its bottom edge, so the
+            # outer holes go as high as they can. How high the back reaches
+            # changes along the hold, and a lower seat lets the recesses
+            # further into the wings, so every seat down to the floor and,
+            # unless the span was set by hand, every span from the fitted
+            # one out to the ends is tried.
+            span = round(screws[-1][0] - screws[0][0], 6)
+            limit = max(span, _widest_row(
+                p, np.arange(maximum_span, minimum_span, -1.0), seats,
+                lambda z: room_at(z, lifted),
+            ))
+            if p.auto_spacing:
+                spans = np.arange(span, mounting_width, 1.0)
+            else:
+                # A span the body was too small for may still be reached, or
+                # come closer, with the margins the row is lifted by.
+                spans = np.unique([span, max(span, min(p.screw_spacing, limit))])[::-1]
+            for tried in (spans,) if p.auto_spacing else spans[:, None]:
+                highest = _highest_row(p, tried, seats, lambda z: room_at(z, lifted))
+                if highest is not None:
+                    seat, row = highest
+                    selected_room = room_at(seat, lifted)
+                    drops = np.arange(0, p.body_height, 0.25)
+                    candidates = row - np.stack((np.zeros_like(drops), drops), 1)[:, None]
+                    break
+        # The span the slider may reach: for a jug, at whichever seat takes
+        # the widest row, as a request for it would find; otherwise once, at
+        # the seat used, rather than at every seat visited on the way down.
+        spacing_limit = limit if jug else widest_span(seat)
         if not p.auto_spacing:
             spacing_limit = max(
                 spacing_limit or 0.0, round(screws[-1][0] - screws[0][0], 6)
             )
-        if jug and p.auto_spacing and not narrowed:
-            # The seat is settled on the count-dependent span. At that seat
-            # the row then reaches toward the ends: the widest span that
-            # still fits, up to most of the mounting width. (Searching the
-            # wide spans at every seat made a fit that fails many times
-            # slower.)
-            preferred = float(candidates[0, -1, 0] - candidates[0, 0, 0])
-            reach = mounting_width * JUG_END_REACH
-            if reach > preferred:
-                candidates = _screw_candidates(
-                    p, jug=True, mounting_width=mounting_width,
-                    spans=preferred + np.arange(0, reach - preferred + 1e-9, 2.0)[::-1],
-                )
-                # A jug is levered off the wall about its bottom edge, so
-                # the outer holes should sit as high as they can. A lower
-                # seat lets the head recesses reach further into the
-                # wings, where the back rises, so every seat down to the
-                # floor is tried and the highest outer holes win; the
-                # deeper seat wins anything within half a millimetre.
-                best = None
-                for lower in seats[seats <= seat + 1e-9]:
-                    _check_deadline(deadline)
-                    room = room_at(lower)
-                    row = _screw_positions(
-                        p, mounting_solid, float(lower), candidates,
-                        edge_clearance=JUG_ROW_CLEARANCE, arc_bias=0,
-                        room_polygons=room,
-                    )
-                    if not row:
-                        continue
-                    height = min(row[0][1], row[-1][1])
-                    if best is None or height > best[0] + 0.5:
-                        best = (height, float(lower), room)
-                if best is not None and best[1] != seat:
-                    seat, selected_room = best[1], best[2]
-                    spacing_limit = widest_span(seat)
         if jug:
             # Resolve one mounting section for every arc setting, then apply
             # the requested inner-hole offset without moving outer holes.
             neutral = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=0,
+                edge_clearance=lifted, arc_bias=0,
                 room_polygons=selected_room,
             )
             deepest = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=1e6,
+                edge_clearance=lifted, arc_bias=1e6,
                 room_polygons=selected_room,
             )
             half_span = max(abs(neutral[0][0]), 1)
@@ -880,7 +880,7 @@ def _build(
             arc_limit = math.floor((min(limits, default=0) + 1e-6) * 2) / 2
             screws = _screw_positions(
                 p, mounting_solid, seat, candidates,
-                edge_clearance=JUG_ROW_CLEARANCE, arc_bias=min(screw_arc, arc_limit),
+                edge_clearance=lifted, arc_bias=min(screw_arc, arc_limit),
                 room_polygons=selected_room,
             )
         if not p.auto_seat and jug:
@@ -949,40 +949,115 @@ def _highest_enclosed_seat(
 # were pulled out. Every hole therefore sits at the top of its usable
 # section, and the back face a screw can come out through reaches higher
 # toward a jug's ends than at its middle, so the row reaches for the ends
-# (JUG_END_REACH of the mounting width) and the inner holes lean outward
-# too: JUG_SPREAD below 1 moves them off an even spacing toward the ends
-# (0.55 puts the inner pair of four at 55% of the way out, not a third).
-JUG_END_REACH = 0.88
+# (_highest_row) and the inner holes lean outward too: JUG_SPREAD below 1
+# moves them off an even spacing toward the ends (0.55 puts the inner pair
+# of four at 55% of the way out, not a third). The lifted row leans further,
+# where its recesses have the room.
 JUG_SPREAD = 0.55
+JUG_LIFT_SPREAD = 0.65
 
 
-def _spread_outward(xs: np.ndarray, least_gap: float) -> np.ndarray:
+def _spread_outward(
+    xs: np.ndarray, least_gap: float, lean: float = JUG_SPREAD
+) -> np.ndarray:
     """An even row with its inner holes moved toward the ends, where a
     jug's back face reaches higher. The outer holes stay put; a row whose
     recesses would then crowd each other stays even."""
     half = xs[-1]
     if half <= 0:
         return xs
-    share = np.log(JUG_SPREAD) / np.log(1 / 3)
+    share = np.log(lean) / np.log(1 / 3)
     spread = np.sign(xs) * half * (np.abs(xs) / half) ** share
     return spread if np.diff(spread).min() >= least_gap else xs
 
 
-def _screw_candidates(
-    p: Parameters,
-    jug: bool = False,
-    mounting_width: float | None = None,
-    spans: np.ndarray | None = None,
-) -> np.ndarray:
-    """Every row worth trying, in order of preference: wider spans first,
-    then the smallest drop below the lip-limited height. Shape (rows,
-    holes, 2) of x and y centres."""
+def _row(p: Parameters, span: float, jug: bool, lift: bool = False) -> np.ndarray:
+    """Where the holes of a row this wide sit across the hold."""
+    even = np.linspace(-span / 2, span / 2, p.screw_count)
+    gap = p.head_diameter + 1.5
+    if lift:
+        leaning = _spread_outward(even, gap + 2, JUG_LIFT_SPREAD)
+        if leaning is not even:
+            return leaning
+    return _spread_outward(even, gap) if jug else even
+
+
+def _tops(polygons, xs: np.ndarray, caps: np.ndarray) -> np.ndarray:
+    """The highest point inside the polygons at each x, at or below its
+    cap; minus infinity where there is none."""
+    if not polygons:
+        return np.full(len(xs), -np.inf)
+    a = np.vstack(polygons)
+    b = np.vstack([np.roll(contour, -1, axis=0) for contour in polygons])
+    ax, ay, bx, by = (v[:, None] for v in (*a.T, *b.T))
+    over = (ax > xs) != (bx > xs)
+    share = (xs - ax) / np.where(over, bx - ax, 1)
+    # Sorted, the crossings pair up into the stretches that are inside. A
+    # hair below the top, so the point tests as inside too.
+    count = int(over.sum(axis=0).max())
+    ys = np.sort(np.where(over, ay + share * (by - ay), np.inf), axis=0)[:count]
+    highest = np.minimum(ys[1::2], caps) - 0.01
+    return np.where(ys[::2] < highest, highest, -np.inf).max(axis=0, initial=-np.inf)
+
+
+def _widest_row(p: Parameters, spans, seats, room_at) -> float:
+    """The widest of these spans that takes a row at any seat, or zero."""
+    rows = np.array([_row(p, span, True, lift=True) for span in spans])
+    if not len(rows):
+        return 0.0
+    height = _height_limit(p, lift=True)
+    caps = np.array([height(x) for x in rows.ravel()])
+    fits = np.zeros(len(rows), dtype=bool)
+    for seat in seats:
+        tops = _tops(room_at(float(seat)), rows.ravel(), caps).reshape(rows.shape)
+        fits |= np.isfinite(tops).all(axis=1)
+    return float(np.max(spans[fits], initial=0.0))
+
+
+def _highest_row(p: Parameters, spans, seats, room_at):
+    """The seat and the row, each hole at its highest, whose outer holes sit
+    highest; None if no such row fits. The deeper seat wins anything within
+    a quarter of a millimetre, for more plastic under the heads."""
+    height = _height_limit(p, lift=True)
+    # Inner holes that lean all the way out may miss a narrow body.
+    for lift in (True, False):
+        rows = np.array([_row(p, span, True, lift=lift) for span in spans])
+        caps = np.array([height(x) for x in rows.ravel()])
+        best = None
+        for seat in sorted(map(float, seats), reverse=True):
+            tops = _tops(room_at(seat), rows.ravel(), caps).reshape(rows.shape)
+            fits = np.isfinite(tops).all(axis=1)
+            if not fits.any():
+                continue
+            # Mirrored holes on a symmetric hold differ only by mesh noise.
+            mirrored = tops[:, ::-1]
+            tops = np.where(
+                np.isclose(tops, mirrored, atol=0.02),
+                np.minimum(tops, mirrored),
+                tops,
+            )
+            outer = np.where(fits, np.minimum(tops[:, 0], tops[:, -1]), -np.inf)
+            index = int(outer.argmax())
+            if best is None or outer[index] > best[0] + 0.25:
+                row = np.stack((rows[index], tops[index]), axis=1)
+                best = (outer[index], seat, row)
+        if best is not None:
+            return best[1], best[2]
+    return None
+
+
+def _height_limit(p: Parameters, lift: bool = False):
+    """The highest a hole may sit at each x. A row is first fitted under
+    the lip's rounding and just below mid-body, as jugs and crimps always
+    were. A jug's is then lifted past both, until its recess has only the
+    lift clearance left below the crest of the lip: out at the ends, where
+    the back reaches that high, nobody hooks a finger."""
     # This pad sets candidate heights relative to the lip fillet tangent.
     # The shared room applies the separate recess-to-body margin.
     radius = p.head_diameter / 2 + 0.75
     # Large lip fillets reach lower down the front. Keep the entire head
     # recess below the fillet tangent, rather than cutting into the grip.
-    _, _, outer, lip_radius = cross_section(p)
+    profile, _, outer, lip_radius = cross_section(p)
     incoming = np.array([p.body_height * 0.84, projection(p) * 0.47])
     incoming /= np.linalg.norm(incoming)
     outgoing = np.array([-math.tan(math.radians(p.incut)), -1.0])
@@ -992,6 +1067,9 @@ def _screw_candidates(
     )
     lip_start = outer[0] - incoming[0] * lip_radius * math.tan(abs(turn) / 2)
     end_center = _end_center_y(p)
+    if lift:
+        radius = p.head_diameter / 2 + JUG_LIFT_CLEARANCE[1]
+        lip_start = float(profile[:, 0].max())
 
     def hole_height(x):
         """The highest the row may sit at this x, following bow and ends."""
@@ -1003,8 +1081,22 @@ def _screw_candidates(
         )
         bow = p.bow * (1 - (x / half) ** 2)
         lip_y = end_center + (lip_start - end_center) * cap
-        return min(-p.body_height * 0.02, lip_y - radius) + bow
+        top = lip_y - radius
+        return (top if lift else min(-p.body_height * 0.02, top)) + bow
 
+    return hole_height
+
+
+def _screw_candidates(
+    p: Parameters,
+    jug: bool = False,
+    mounting_width: float | None = None,
+    spans: np.ndarray | None = None,
+) -> np.ndarray:
+    """Every row worth trying, in order of preference: wider spans first,
+    then the smallest drop below the lip-limited height. Shape (rows,
+    holes, 2) of x and y centres."""
+    hole_height = _height_limit(p)
     minimum_span = (p.screw_count - 1) * (p.head_diameter + 1.5)
     if jug and p.auto_spacing:
         minimum_span = max(minimum_span, p.width * (0.20 + 0.06 * (p.screw_count - 2)))
@@ -1025,9 +1117,7 @@ def _screw_candidates(
     drops = np.arange(0, p.body_height + 1e-9, 0.5)
     rows = []
     for span in spans:
-        xs = np.linspace(-span / 2, span / 2, p.screw_count)
-        if jug:
-            xs = _spread_outward(xs, p.head_diameter + 1.5)
+        xs = _row(p, span, jug)
         tops = np.array([hole_height(x) for x in xs])
         ys = tops[None, :] - drops[:, None]
         rows.append(np.stack((np.broadcast_to(xs, ys.shape), ys), axis=2))
@@ -1077,7 +1167,7 @@ def _screw_positions(
         for index in range(p.screw_count):
             options = candidates[start:end, index][allowed[:, index]]
             # Every hole starts from the top of its section, nearest
-            # the lip (see JUG_END_REACH). The arc can then bring the
+            # the lip (see JUG_SPREAD). The arc can then bring the
             # inner holes down from there, progressively toward the
             # middle; outer holes stay put, and even counts get a
             # matched inner pair.

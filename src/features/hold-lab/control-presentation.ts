@@ -5,6 +5,7 @@ import type { Control, Kind } from "./api";
 const order: Record<Control["group"], readonly string[]> = {
   Grip: [
     "size",
+    "juggier",
     // Only a crack has one: it decides which way every lock faces.
     "jam_angle",
     "opening_width",
