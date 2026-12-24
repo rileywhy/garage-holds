@@ -33,6 +33,9 @@ export interface Control {
   // A switch (see Toggle) that hides this control while it is on: the
   // Pocket Lab's depth has no meaning once the pocket opens to the wall.
   hidden_by?: string;
+  // Settings this control only matters beside: hidden while every one of
+  // them is zero, as a crack without a lock has no lock to move.
+  needs?: string[];
 }
 // A boolean setting shown as a checkbox above its tab's sliders.
 export interface Toggle {

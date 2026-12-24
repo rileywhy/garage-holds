@@ -48,7 +48,10 @@ from tools.hold_mounting import (
 
 from tools.hold_scale import restore_dimensions, scale_body
 
-BODY_DIMENSIONS = ("width", "depth", "constriction", "edge_radius", "length", "side", "back")
+BODY_DIMENSIONS = (
+    "width", "depth", "constriction", "constriction_length", "pod", "edge_radius",
+    "length", "side", "back", "body_rounding", "end_rounding",
+)
 
 # The least the crack stays open anywhere, so it prints as a slot and not a
 # seam. Printability, not a strength rating.
@@ -69,6 +72,14 @@ ROOM = 3.5
 # side of its middle, within these bounds in millimetres.
 NECK_REACH = 1.2
 NECK_BOUNDS = (20.0, 60.0)
+# The least a side keeps at its front, where the crack wanders or a pod
+# opens toward it and where the ends round in.
+THIN = 7.0
+# The ends fall away toward the wall by at most this share of the crack's
+# depth, so the walls still stand there.
+END_DROP = 0.5
+# How much a side may thicken by itself to take its hardware, before scale.
+THICKEN = 16
 QUALITY = {
     "preview": dict(segments=6, along=40, cap=8),
     "export": dict(segments=12, along=100, cap=16),
@@ -96,6 +107,41 @@ def sway(p):
     return p.character * min(WANDER_MAX, WANDER * p.side)
 
 
+def splay(p):
+    """How much further out a side stands at the wall than at its front. A
+    side is a cantilever: a jam pushes its front edge out and bends it most
+    at its foot, so plastic there stiffens it and plastic at the front only
+    adds weight."""
+    return body_depth(p) * math.tan(math.radians(p.body_slope))
+
+
+def shaped(p):
+    """Whether the outside is shaped at all. Without it the outside is the
+    plain block that links from before these settings ask for."""
+    return p.body_slope > 0 or p.body_rounding > 0 or p.end_rounding > 0
+
+
+def spare(p):
+    """How thin a side gets at its front, the wander and pods taken out."""
+    return p.side + lean(p) - sway(p) - p.pod / 2
+
+
+def quarter(radius, distance):
+    """How far a quarter circle of this radius has rounded in at a distance
+    from the end: all of it at the end, none past the radius."""
+    if radius <= 0 or distance >= radius:
+        return 0.0
+    return radius - math.sqrt(max(0.0, radius**2 - (radius - distance) ** 2))
+
+
+def end_shape(p):
+    """How far the outline rounds in at each end, seen from the front, and
+    how far the front falls toward the wall there."""
+    inward = min(p.end_rounding, max(0.0, spare(p) - THIN), 0.45 * p.length)
+    drop = min(p.body_rounding, END_DROP * p.depth, 0.45 * p.length)
+    return max(0.0, inward), max(0.0, drop)
+
+
 def lean(p):
     """How much further out a side's outside stands than its thickness, so
     a crack flared in keeps the side as thick at its floor as asked: the
@@ -103,35 +149,39 @@ def lean(p):
     return max(0.0, -p.depth * math.tan(math.radians(p.flare)))
 
 
-def corners(p):
+def corners(p, inward=0.0, drop=0.0):
     """The section's corners in (x, z), clockwise from the left side's foot
     on the wall, before rounding, with each corner's kind. One side of a
     crack is the left of the two, its face toward +X; its hardware column
-    is centred on X=0 (see centre_half), so a bolt can sit there."""
+    is centred on X=0 (see centre_half), so a bolt can sit there. Toward an
+    end the outside comes inward and the front drops (see end_shape)."""
     tan = math.tan(math.radians(p.flare))
-    depth = body_depth(p)
+    depth = body_depth(p) - drop
+    foot = splay(p) - inward
+    front = drop * math.tan(math.radians(p.body_slope)) - inward
     if p.shape == "block":
         outer = p.width / 2 + p.side + lean(p)
         mouth = p.width / 2
         floor = mouth - p.depth * tan
+        lip = mouth - drop * tan
         points = [
-            (-outer, 0),
-            (-outer, depth),
-            (-mouth, depth),
+            (-outer - foot, 0),
+            (-outer - front, depth),
+            (-lip, depth),
             (-floor, p.back),
             (floor, p.back),
-            (mouth, depth),
-            (outer, depth),
-            (outer, 0),
+            (lip, depth),
+            (outer + front, depth),
+            (outer + foot, 0),
         ]
         kinds = ["wall", "corner", "lip", "floor", "floor", "lip", "corner", "wall"]
     else:
         face = p.side / 2
         outer = -p.side / 2 - lean(p)
         points = [
-            (outer, 0),
-            (outer, depth),
-            (face, depth),
+            (outer - foot, 0),
+            (outer - front, depth),
+            (face + drop * tan, depth),
             (face + p.depth * tan, 0),
         ]
         kinds = ["wall", "corner", "lip", "wall"]
@@ -143,7 +193,11 @@ def screw_room(p, radius):
     side, less the wander's sway, the outer corner's rounding, and the lip's
     rounding or the face leaning over it, whichever reaches further in."""
     lip = math.tan((math.pi / 2 - math.radians(p.flare)) / 2)
-    return p.side + lean(p) - sway(p) - radius - max(radius * lip, lean(p))
+    if shaped(p):
+        # A recess may open through a sloped or rounded outside: only its
+        # own depth has to be enclosed, which the shared fitter checks.
+        return spare(p) + splay(p) - max(radius * lip, lean(p))
+    return p.side + lean(p) - sway(p) - p.pod / 2 - radius - max(radius * lip, lean(p))
 
 
 def radii(p):
@@ -180,23 +234,61 @@ def radii(p):
     return min(p.edge_radius, cap), floor, cap
 
 
+def outer_radius(p, radius, inward=0.0):
+    """The rounding of a side's outer front edge: the body rounding, or the
+    crack's own edge rounding where that is more, as far as the side's front
+    has room beside its lip."""
+    if not shaped(p):
+        return radius
+    turn = math.tan((math.pi / 2 - math.radians(p.body_slope)) / 2)
+    lip = math.tan((math.pi / 2 - math.radians(p.flare)) / 2)
+    front = p.side + lean(p) - inward
+    room = min(0.92 * front - radius * lip, 0.6 * p.depth) / turn
+    return max(0.5, min(max(p.body_rounding, radius), room))
+
+
+def shape_caps(p):
+    """The most body and end rounding this crack has room for: past these
+    the sliders would move and the hold would not."""
+    full = replace(
+        p,
+        body_rounding=LIMITS["body_rounding"][1],
+        end_rounding=LIMITS["end_rounding"][1],
+    )
+    inward, drop = end_shape(full)
+    room = {
+        "body_rounding": max(drop, outer_radius(full, radii(p)[0])),
+        "end_rounding": inward,
+    }
+    # On the sliders' half millimetres, in their units, before scale.
+    caps = {k: math.floor(v * 2 + 1e-9) / 2 for k, v in room.items()}
+    return {k: v for k, v in caps.items() if v < LIMITS[k][1]}
+
+
 def end_radius(p, radius):
     """How far each end rounds off. Every surface but the back moves in by
     up to this much, so it must leave the lips and front corners some
     rounding, each side some thickness, and the back behind the floor."""
-    limit = [0.9 * radius, (p.side - sway(p) - 4) / 2, p.length / 4]
+    limit = [0.9 * radius, (spare(p) - lean(p) - 4) / 2, p.length / 4]
+    if shaped(p):
+        limit.append((spare(p) - end_shape(p)[0] - 4) / 2)
     if p.shape == "block":
         limit.append(p.back - 3)
     return max(0.0, min(limit))
 
 
-def rounded(points, kinds, radius, floor, arcs, runs):
+def rounded(points, kinds, radius, floor, arcs, runs, outer=None):
     """The corners filleted, each arc sampled with its given count and each
     straight run between them with its given steps, so sections of one
     crack line up point for point in the loft. The run along the wall is
     left whole. Returns the outline and where each corner's points start
     and end in it."""
-    sizes = {"wall": 0.0, "corner": radius, "lip": radius, "floor": floor}
+    sizes = {
+        "wall": 0.0,
+        "corner": radius if outer is None else outer,
+        "lip": radius,
+        "floor": floor,
+    }
     n = len(points)
     pieces = []
     for i in range(n):
@@ -250,7 +342,9 @@ def run_counts(p, segments, spacing):
     them, as many as keep each step within spacing, as the loft steps
     along the crack."""
     points, _ = corners(p)
-    turns = p.jam_angle > 0 and (p.constriction > 0 or p.character > 0)
+    turns = p.jam_angle > 0 and (
+        p.constriction > 0 or p.character > 0 or p.pod > 0
+    )
     faces = (2, 4) if p.shape == "block" else (2,)
     return [
         max(segments, math.ceil(np.linalg.norm(points[i + 1] - points[i]) / spacing))
@@ -278,7 +372,9 @@ def follows(p, spans, size):
     return share
 
 
-def section(p, segments, arcs=None, runs=None, y=None, wander=None, delta=0.0):
+def section(
+    p, segments, arcs=None, runs=None, y=None, wander=None, delta=0.0, end=(0.0, 0.0)
+):
     """The section in (x, z) with where each corner's points sit in it: at
     y up the wall, moved delta into the body toward an end, the
     constriction narrows the crack and the wander moves it across, each
@@ -286,12 +382,14 @@ def section(p, segments, arcs=None, runs=None, y=None, wander=None, delta=0.0):
     (see turned). Without y, none of these. The outline moves in before
     the faces do: a lip rounded nearly away at an end stays a clean arc."""
     radius, floor, _ = radii(p)
-    points, kinds = corners(p)
+    points, kinds = corners(p, *end)
     if arcs is None:
         arcs = arc_counts(p, segments)
     if runs is None:
         runs = [segments] * (len(points) - 1)
-    contour, spans = rounded(points, kinds, radius, floor, arcs, runs)
+    contour, spans = rounded(
+        points, kinds, radius, floor, arcs, runs, outer_radius(p, radius, end[0])
+    )
     if y is None:
         return contour, spans
     contour = inset(contour, delta)
@@ -337,15 +435,37 @@ def turned(p, y, z):
     return y * math.cos(angle) + (middle - z) * math.sin(angle)
 
 
+def lock_reach(p):
+    """How far either side of its middle a lock narrows the crack: as asked,
+    or following the crack's width at zero."""
+    if p.constriction_length > 0:
+        return p.constriction_length / 2
+    return float(np.clip(NECK_REACH * p.width, *NECK_BOUNDS))
+
+
 def neck(p, y, z):
-    """How much the constriction narrows the crack at y up the wall from
-    the middle of the block and z out from the wall."""
-    if p.constriction <= 0:
-        return np.zeros(np.shape(z))
-    reach = float(np.clip(NECK_REACH * p.width, *NECK_BOUNDS))
-    middle = p.length * (p.constriction_height / 100 - 0.5)
-    u = turned(p, y - middle, z) / reach
-    return np.where(np.abs(u) < 1, p.constriction * np.cos(np.pi * u / 2) ** 2, 0)
+    """How much the crack is narrowed at y up the wall from the middle of
+    the block and z out from the wall: by the constriction at each lock, and
+    less than nothing in the pods between them. The length is shared out
+    evenly, each share with its lock at the constriction's height, and the
+    pods stand halfway from one lock to the next."""
+
+    def swell(middles, reach):
+        u = np.min([np.abs(turned(p, y - m, z)) for m in middles], axis=0) / reach
+        return np.where(u < 1, np.cos(np.pi * u / 2) ** 2, 0)
+
+    narrow = np.zeros(np.shape(z))
+    stretch = p.length / p.locks
+    locks = [
+        p.length * -0.5 + stretch * (i + p.constriction_height / 100)
+        for i in range(p.locks)
+    ]
+    if p.constriction > 0:
+        narrow = narrow + p.constriction * swell(locks, lock_reach(p))
+    if p.pod > 0:
+        pods = [locks[0] - stretch / 2, *(m + stretch / 2 for m in locks)]
+        narrow = narrow - p.pod * swell(pods, stretch / 2)
+    return narrow
 
 
 def wanders(p):
@@ -387,16 +507,31 @@ def column_bounds(contour, spans, p):
     block the crack's floor, between its rounded corners and clear of both
     faces. Sides first, then the floor."""
     x = contour[:, 0]
+    # A shaped outside may be opened by a recess, so a side's column runs
+    # out to its foot; the fitter keeps the recess itself enclosed.
+    left = x[0] if shaped(p) else x[: spans[1][1] + 1].max()
     if p.shape == "half":
-        return [(x[: spans[1][1] + 1].max(), x[spans[2][0] :].min())]
+        return [(left, x[spans[2][0] :].min())]
     return [
-        (x[: spans[1][1] + 1].max(), x[spans[2][0] : spans[3][1] + 1].min()),
-        (x[spans[4][0] : spans[5][1] + 1].max(), x[spans[6][0] :].min()),
+        (left, x[spans[2][0] : spans[3][1] + 1].min()),
+        (
+            x[spans[4][0] : spans[5][1] + 1].max(),
+            x[-1] if shaped(p) else x[spans[6][0] :].min(),
+        ),
         (
             x[spans[2][0] : spans[3][1] + 1].max(),
             x[spans[4][0] : spans[5][1] + 1].min(),
         ),
     ]
+
+
+def stations(p, along):
+    """How many steps the loft takes along the crack: more when the locks
+    asked for are short, so each still curves over enough of them."""
+    if p.constriction_length <= 0 and p.pod <= 0:
+        return along
+    reach = min(lock_reach(p), p.length / p.locks / 2)
+    return int(min(2 * along, max(along, math.ceil(p.length / (reach / 9)))))
 
 
 def loft(p, quality):
@@ -406,6 +541,7 @@ def loft(p, quality):
     else, with its bounds at each place along the crack; and the largest
     edge rounding that fits."""
     q = QUALITY[quality]
+    q = q | dict(along=stations(p, q["along"]))
     arcs = arc_counts(p, q["segments"])
     runs = run_counts(p, q["segments"], p.length / q["along"])
     radius, _, cap = radii(p)
@@ -430,9 +566,37 @@ def loft(p, quality):
         )
     )
     deltas = np.concatenate((insets, np.zeros(steps + 1), insets[::-1]))
+    ends = [(0.0, 0.0)] * len(ys)
+    if shaped(p):
+        # The outline and the front round in over their own distances: each
+        # quarter circle is sampled at even steps of its angle.
+        inward, drop = end_shape(p)
+        alpha = np.linspace(0, math.pi / 2, q["cap"] + 1)
+        in_from_end = np.concatenate(
+            [r * (1 - np.cos(alpha)) for r in (end, inward, drop) if r > 0.05]
+            or [np.zeros(1)]
+        )
+        core = length / 2 - in_from_end.max()
+        steps = max(2, round(q["along"] * core / (length / 2)))
+        half = np.unique(np.concatenate(([0.0], in_from_end)))
+        half = half[np.concatenate(([True], np.diff(half) > 0.02))]
+        half = half[half < length / 2 - core - 1e-6]
+        ys = np.concatenate(
+            (
+                -length / 2 + half,
+                np.linspace(-core, core, steps + 1),
+                (length / 2 - half)[::-1],
+            )
+        )
+        distances = length / 2 - np.abs(ys)
+        deltas = np.array([quarter(end, d) for d in distances])
+        deltas[deltas < 1e-9] = 0
+        ends = [(quarter(inward, d), quarter(drop, d)) for d in distances]
     rings, columns, centre = [], None, None
-    for y, delta in zip(ys, deltas):
-        contour, spans = section(p, q["segments"], arcs, runs, y, shift, delta)
+    for y, delta, rounding in zip(ys, deltas, ends):
+        contour, spans = section(
+            p, q["segments"], arcs, runs, y, shift, delta, rounding
+        )
         contour = contour + [across, 0]
         if delta == 0:
             bounds = column_bounds(contour, spans, p)
@@ -447,18 +611,15 @@ def loft(p, quality):
         )
     vertices = np.vstack(rings)
     n, count = len(rings[0]), len(rings)
-    faces = []
-    for j in range(n):
-        k = (j + 1) % n
-        for i in range(count - 1):
-            a, b = i * n + j, i * n + k
-            faces.extend(((a, b, b + n), (a, b + n, a + n)))
+    j, i = np.arange(n)[:, None], np.arange(count - 1)[None, :]
+    a, b = i * n + j, i * n + (j + 1) % n
+    faces = [np.stack((a, b, b + n, a, b + n, a + n), axis=-1).reshape(-1, 3)]
     # The ends are flat and the section is not convex: triangulate each,
     # counter-clockwise in (x, z), which faces the bottom end down the wall.
     for i, flip in ((0, False), (count - 1, True)):
         triangles = n - 1 - manifold.triangulate([rings[i][::-1, [0, 2]]])
-        faces.extend((triangles[:, ::-1] if flip else triangles) + i * n)
-    mesh = trimesh.Trimesh(vertices, faces, process=False)
+        faces.append((triangles[:, ::-1] if flip else triangles) + i * n)
+    mesh = trimesh.Trimesh(vertices, np.vstack(faces), process=False)
     if mesh.volume < 0:
         mesh.invert()
     solid = manifold.Manifold(
@@ -501,8 +662,9 @@ def at(column, y):
 
 
 def width_of(column):
-    """A column's narrowest width along the crack."""
-    return min(b - a for _, a, b in column)
+    """A column's widest place along the crack: hardware needs one spot,
+    and the fitter finds whether it is where the hardware goes."""
+    return max(b - a for _, a, b in column)
 
 
 def screw_targets(p, columns, count):
@@ -531,6 +693,7 @@ class Model:
     def __init__(self, mesh, p, requested, profile, holes, cap):
         self.mesh, self.parameters, self.profile = mesh, p, profile
         self.holes, self.cap = holes, cap
+        self.scale_limit = None
         # Only report changes the person did not ask for: an automatic seat
         # or screw count landing somewhere is the feature, not an adjustment.
         skipped = {"seat_depth"} if p.auto_seat else set()
@@ -565,7 +728,9 @@ class Model:
                 }
                 if self.cap < LIMITS["edge_radius"][1]
                 else {}
-            ),
+            )
+            | ({"size": self.scale_limit} if self.scale_limit else {})
+            | shape_caps(replace(self.parameters, size=100)),
         )
 
 
@@ -578,28 +743,73 @@ def fit_crack(requested):
     for _ in range(80):
         tan = math.tan(math.radians(p.flare))
         closed = p.shape == "block" and p.width - 2 * p.depth * tan < GAP - 1e-9
-        wide = p.shape == "block" and p.width + 2 * (p.side + lean(p)) > BED + 1e-9
+        wide = overall_width(p) > BED + 1e-9
         if not closed and not wide:
             break
+        if wide and p.body_slope > 0:
+            p = replace(p, body_slope=max(0.0, p.body_slope - 1))
+            continue
         p = replace(p, flare=p.flare - 0.5 if p.flare > 0 else p.flare + 0.5)
     if p.shape == "block":
         floor = p.width - 2 * p.depth * math.tan(math.radians(p.flare))
         room = math.floor(max(0.0, min(floor, p.width) - GAP) * 2) / 2
         if p.constriction > room:
             p = replace(p, constriction=room)
+    # A pod opens toward both sides: each keeps THIN beside it.
+    opening = math.floor(max(0.0, spare(replace(p, pod=0)) - THIN) * 4) / 2
+    if p.pod > opening:
+        p = replace(p, pod=opening)
     return p
 
 
+def overall_width(p):
+    if p.shape == "half":
+        return p.side + lean(p) + splay(p)
+    return p.width + 2 * (p.side + lean(p) + splay(p))
+
+
+def largest_scale(p):
+    """The most Scale can be before a plain block of this crack outgrows
+    the printer bed; the slope and a flare in ease by themselves."""
+    across = p.width + 2 * p.side if p.shape == "block" else p.side
+    return math.floor(100 * BED / max(p.length, across) + 1e-9)
+
+
+class HardwareDoesNotFit(ValueError):
+    """The sides, or the floor, have no room for the hardware asked for."""
+
+
 def build(requested, quality="preview"):
+    """The crack, its sides a little thicker when they cannot take the
+    hardware and its scale held to the printer bed, each reported so."""
+    requested = parse_parameters(asdict(requested))
+    limit = largest_scale(requested)
+    sized = replace(requested, size=min(requested.size, limit))
+    refusal = None
+    for extra in range(0, THICKEN + 1, 2):
+        side = min(LIMITS["side"][1], sized.side + extra)
+        p = replace(sized, side=side)
+        if largest_scale(p) < p.size:
+            break
+        try:
+            model = _build(p, quality)
+        except HardwareDoesNotFit as error:
+            refusal = refusal or error
+            continue
+        for key in ("size", "side"):
+            if getattr(p, key) != getattr(requested, key):
+                model.adjusted[key] = getattr(p, key)
+        if limit < LIMITS["size"][1]:
+            model.scale_limit = limit
+        return model
+    raise refusal
+
+
+def _build(requested, quality):
     if quality not in QUALITY:
         raise ValueError("Unknown mesh quality.")
-    requested = parse_parameters(asdict(requested))
     original = requested
     requested = scale_body(original, BODY_DIMENSIONS)
-    if requested.length > BED + 1e-9 or (
-        requested.shape == "block" and requested.width + 2 * requested.side > BED + 1e-9
-    ):
-        raise ValueError("This crack does not fit the printer bed. Reduce Scale, Length, Width or Side thickness.")
     p = fit_crack(requested)
     # A longer crack levers harder on the wall: chosen from the size, each
     # side takes one more screw for every SCREW_STEP its length runs past
@@ -621,37 +831,36 @@ def build(requested, quality="preview"):
         if min(width_of(c) for c in sides) < max(
             p.head_diameter + 3, p.shank_diameter + 4
         ):
-            raise ValueError(
+            raise HardwareDoesNotFit(
                 "The screw recesses do not fit in the sides of this crack. Thicken the sides, lower the edge rounding, ease an inward flare, use a smaller screw head, or turn holes off."
             )
         if p.bolt_mount:
-            # The bolt goes through the floor of a block's crack, or the
-            # middle of one side; its anti-rotation screw sits in a side,
-            # down the crack from it.
-            floor = columns[2] if p.shape == "block" else columns[0]
-            if width_of(floor) < p.bolt_head_diameter + 3:
-                raise ValueError(
-                    "The bolt recess does not fit the floor of this crack. Widen the crack, ease its flare, or use screws instead."
-                    if p.shape == "block"
-                    else "The bolt recess does not fit this side. Thicken the side, lower the edge rounding, or use screws instead."
+            # The bolt goes through the floor of a block's crack where that
+            # is wide enough, or else through one side; its anti-rotation
+            # screw sits in the other side, or down the same one.
+            needs = p.bolt_head_diameter + 3
+            through_floor = p.shape == "block" and width_of(columns[2]) >= needs
+            if not through_floor and width_of(sides[-1]) < needs:
+                raise HardwareDoesNotFit(
+                    "The bolt recess fits neither the floor nor the sides of this crack. Widen the crack, thicken the sides, or use screws instead."
                 )
-            outlines = [
-                region(c) for c in ([*sides, floor] if p.shape == "block" else sides)
-            ]
-            proxy = mounting_proxy(solid, [o for o in outlines if o])
+            used = [*sides, columns[2]] if through_floor else sides
+            proxy = mounting_proxy(solid, [o for o in map(region, used) if o])
             targets, reach = screw_targets(p, sides[-1:], 1)
-            screw_at = np.array([targets[0][0], -reach])
+            x = targets[0][0]
+            one_side = p.shape == "block" and not through_floor
             holes = fit_bolt_and_screw(
                 p,
                 proxy,
                 np.array(proxy.bounding_box()).reshape(2, 3),
                 target,
-                screw_target=screw_at,
+                screw_target=np.array([-x, 0.0] if one_side else [x, -reach]),
+                bolt_target=np.array([x, 0.0]) if one_side else None,
                 floor=seat_floor,
             )
             if not holes:
-                raise ValueError(
-                    "The bolt and its screw do not fit this crack. Deepen the back, widen the crack, or use screws instead."
+                raise HardwareDoesNotFit(
+                    "The bolt and its screw do not fit this crack. Deepen the back, widen the crack, thicken the sides, or use screws instead."
                 )
         else:
             proxy = mounting_proxy(solid, [o for o in map(region, sides) if o])
@@ -672,7 +881,7 @@ def build(requested, quality="preview"):
                 if automatic and p.screw_count > fewest:
                     p = replace(p, screw_count=p.screw_count - 1)
                     continue
-                raise ValueError(
+                raise HardwareDoesNotFit(
                     "The screws do not fit along this crack. Use fewer or smaller screws, lengthen the crack, thicken the sides, or turn holes off."
                 )
         p = replace(p, seat_depth=holes[0].seat)

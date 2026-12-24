@@ -148,7 +148,7 @@ export function HoldLab({
     error: false,
   });
   const [exporting, setExporting] = useState(false);
-  const [view, setView] = useState<ViewName>("three-quarter");
+  const [view, setView] = useState<ViewName>(lab.opensOn);
   const [previewAngle, setPreviewAngle] = useState(DEFAULT_BOARD_ANGLE);
   const boardAngle =
     kind === "crack"
@@ -245,6 +245,7 @@ export function HoldLab({
         dark: isDarkTheme(),
         color: lab.color,
       });
+      viewer.current.setView(lab.opensOn);
     } catch {
       // No WebGL: the sliders and export still work without a picture.
       queueMicrotask(() => setViewerFailed(true));
@@ -259,7 +260,7 @@ export function HoldLab({
       viewer.current?.dispose();
       viewer.current = null;
     };
-  }, [kind, lab.color]);
+  }, [kind, lab.color, lab.opensOn]);
 
   useEffect(() => {
     viewer.current?.setBoardAngle(boardAngle);
@@ -834,7 +835,8 @@ export function HoldLab({
                     mountingControlVisible(c.key, parameters) &&
                     (!c.shapes ||
                       c.shapes.includes(String(parameters.shape))) &&
-                    !(c.hidden_by && parameters[c.hidden_by] === true),
+                    !(c.hidden_by && parameters[c.hidden_by] === true) &&
+                    (!c.needs || c.needs.some((key) => parameters[key])),
                 )
                 .map((control) => (
                   <ControlRow
@@ -1192,15 +1194,25 @@ function BoardAngleControls({
         aria-describedby={`${id}-hint`}
         onChange={(e) => onChange(e.target.valueAsNumber)}
       />
+      {kind === "crack" && (
+        <button type="button" onClick={() => onChange(0)}>
+          Vertical
+        </button>
+      )}
       <button type="button" onClick={() => onChange(DEFAULT_BOARD_ANGLE)}>
         40° standard
       </button>
+      {kind === "crack" && (
+        <button type="button" onClick={() => onChange(ROOF_ANGLE)}>
+          Roof
+        </button>
+      )}
       <button type="button" onClick={() => viewer.current?.setBoardSideView()}>
         Exact side
       </button>
       <p id={`${id}-hint`}>
         {kind === "crack"
-          ? "Also sets the jam angle in your STL. 0° is vertical and 90° is a roof."
+          ? "Turns the locks in your STL to suit. 0° is vertical and 90° is a roof."
           : "From vertical · 0° is upright"}
       </p>
     </div>

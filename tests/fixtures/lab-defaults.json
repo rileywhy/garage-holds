@@ -6,7 +6,6 @@
     "status": "Preview is current. Export builds a finer version of this shape.",
     "search": "",
     "sliders": {
-      "size": 100,
       "width": 100,
       "edge_depth": 22,
       "incut": 12,
@@ -29,6 +28,7 @@
       "head_diameter": 11,
       "auto_seat": true,
       "seat_depth": 11,
+      "size": 100,
       "custom_holes": ""
     },
     "stlBytes": 2560084
@@ -40,7 +40,6 @@
     "status": "Preview is current. Export builds a finer version of this shape.",
     "search": "",
     "sliders": {
-      "size": 100,
       "width": 165,
       "height": 127.5,
       "projection": 67.5,
@@ -61,25 +60,26 @@
       "shank_diameter": 5.5,
       "head_diameter": 11,
       "auto_seat": true,
-      "seat_depth": 20
+      "seat_depth": 20,
+      "size": 100
     },
     "stlBytes": 958184
   },
   "jug": {
-    "dimensions": [126.59, 75.07, 50.91],
-    "triangles": 6610,
+    "dimensions": [130.65, 88.09, 59.52],
+    "triangles": 9274,
     "screws": 4,
     "status": "Preview is current. Export builds a finer version of this shape.",
     "search": "",
     "sliders": {
-      "width": 158,
-      "edge_depth": 57.5,
-      "incut": 56,
-      "lip_radius": 10.5,
-      "body_height": 125,
-      "body_rounding": 25,
-      "end_rounding": 19,
-      "bow": 10.5,
+      "width": 134,
+      "edge_depth": 76,
+      "incut": 57.111111111111114,
+      "lip_radius": 13,
+      "body_height": 157,
+      "body_rounding": 30,
+      "end_rounding": 28,
+      "bow": 0,
       "taper": 0,
       "character": 0,
       "seed": 21,
@@ -89,22 +89,22 @@
       "bolt_head_diameter": 20,
       "screw_count": 4,
       "auto_spacing": true,
-      "screw_spacing": 87.015576171875,
+      "screw_spacing": 103.614169921875,
       "shank_diameter": 5.5,
       "head_diameter": 11,
       "auto_seat": true,
-      "seat_depth": 8.5,
-      "end_wrap": 115,
-      "arc_rise": 5,
+      "seat_depth": 9,
+      "end_wrap": 25,
+      "arc_rise": 2,
       "size": 100,
-      "grip_quality": 90,
+      "grip_quality": 115,
       "screw_arc": 0,
       "shape": "jug",
       "bar_span": 100,
       "bar_clearance": 45,
       "bar_thickness": 32
     },
-    "stlBytes": 1577084
+    "stlBytes": 2435084
   },
   "foot": {
     "dimensions": [44.88, 31.09, 15.83],
@@ -247,26 +247,31 @@
     "stlBytes": 1112284
   },
   "crack": {
-    "dimensions": [89, 80, 60],
-    "triangles": 18168,
+    "dimensions": [94.96, 88, 54],
+    "triangles": 23000,
     "screws": 4,
     "status": "Preview is current. Export builds a finer version of this shape.",
     "search": "",
     "sliders": {
-      "size": 100,
-      "width": 39,
-      "depth": 50,
+      "width": 32,
+      "depth": 45,
       "flare": 0,
-      "constriction": 23,
-      "constriction_height": 15,
+      "constriction": 16,
+      "constriction_height": 35,
       "jam_angle": 40,
-      "edge_radius": 5,
+      "edge_radius": 6,
+      "locks": 1,
+      "constriction_length": 0,
+      "pod": 6,
       "shape": "block",
-      "length": 80,
-      "side": 25,
-      "back": 10,
+      "length": 88,
+      "side": 20,
+      "back": 9,
       "character": 0,
       "seed": 0,
+      "body_slope": 12,
+      "body_rounding": 18,
+      "end_rounding": 10,
       "auto_screw_count": true,
       "screws": true,
       "screw_count": 2,
@@ -276,8 +281,9 @@
       "head_diameter": 11,
       "bolt_mount": false,
       "bolt_diameter": 10.5,
-      "bolt_head_diameter": 20
+      "bolt_head_diameter": 20,
+      "size": 100
     },
-    "stlBytes": 1807584
+    "stlBytes": 2023584
   }
 }

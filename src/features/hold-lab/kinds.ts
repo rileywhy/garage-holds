@@ -17,6 +17,9 @@ export interface LabKind {
   // The viewer's angles. The sloper's angled side shows nothing its side
   // view does not.
   views: ViewName[];
+  // The view a lab opens on: the hold turned a little, or on its board where
+  // the board's angle shapes the hold.
+  opensOn: ViewName;
   // A new seed starts with at least this much character, so it shows.
   character: number;
   seedHint: string;
@@ -31,6 +34,7 @@ export const LAB_KINDS = Object.fromEntries(
     slug,
     {
       ...viewer,
+      opensOn: viewer.opensOn ?? "three-quarter",
       views:
         viewer.angledSide === false
           ? VIEW_ORDER.filter((view) => view !== "angled-side")

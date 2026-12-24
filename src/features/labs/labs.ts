@@ -13,6 +13,7 @@ interface Generator {
     seedHint: string;
     clampTyped: boolean;
     angledSide?: boolean;
+    opensOn?: "board";
   };
 }
 
@@ -226,6 +227,7 @@ const definitions = [
         ...rounded,
         // Red sandstone, after the desert splitters crack climbers train for.
         color: 0xcf9f8f,
+        opensOn: "board",
         seedHint:
           "Seeds wander the crack from side to side along its length; its width stays as set. Reset returns to the clean default.",
       },

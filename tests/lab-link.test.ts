@@ -252,6 +252,10 @@ test("a lab that opens on a preset keeps every link written against its defaults
     readLink(search(edited), defaults, presets)?.parameters,
     edited,
   );
+  // The old default needs no preset of its own to have a link.
+  const unnamed = linkSearch(defaults, defaults, {}, opening.parameters);
+  assert.equal(unnamed, "?width=158");
+  assert.deepEqual(readLink(unnamed, defaults)?.parameters, defaults);
   // Without a start, or with one that is gone, a lab opens on its defaults.
   for (const start of [undefined, "Gone"])
     assert.deepEqual(

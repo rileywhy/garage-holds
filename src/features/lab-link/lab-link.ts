@@ -148,6 +148,10 @@ export function linkSearch(
     if (value !== undefined && !same(value, defaults[key]))
       query.set(key, formatLinkValue(value));
   }
+  // The defaults themselves, in a lab that opens on something else and has
+  // no preset for them: one key says so, where an empty query would not.
+  if (!query.size && keys.length && opening !== defaults)
+    query.set(keys[0], formatLinkValue(defaults[keys[0]]));
   const text = query.toString();
   return text ? `?${text}` : "";
 }
