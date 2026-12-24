@@ -27,10 +27,20 @@ SCALED = (
 )
 
 
+# What the Juggier slider adds at 100%, in millimetres: reach, and body to
+# go with it. The bucket reaches the wall about 1.6 mm lower for each
+# millimetre of reach, so the body gains more than that, and the back the
+# screws hold through grows rather than shrinks.
+JUGGIER_REACH = 24.0
+JUGGIER_BODY = 48.0
+
+
 def engine_parameters(p):
     values = asdict(p)
+    values["edge_depth"] += JUGGIER_REACH * p.juggier / 100
+    values["body_height"] += JUGGIER_BODY * p.juggier / 100
     for key in (
-        "end_wrap", "arc_rise", "size", "grip_quality", "screw_arc",
+        "end_wrap", "arc_rise", "size", "grip_quality", "juggier", "screw_arc",
         "shape", "bar_span", "bar_clearance", "bar_thickness",
     ):
         values.pop(key)
@@ -59,7 +69,8 @@ class Model:
         factor = requested.size / 100
         self.parameters = replace(
             requested,
-            body_height=model.parameters.body_height / factor,
+            body_height=model.parameters.body_height / factor
+            - JUGGIER_BODY * requested.juggier / 100,
             screw_count=model.parameters.screw_count,
             seat_depth=model.seat_depth,
             screw_arc=(

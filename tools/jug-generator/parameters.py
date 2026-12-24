@@ -23,11 +23,14 @@ class Parameters(crimp.BodyParameters):
     arc_rise: float = 5
     size: float = 100
     grip_quality: float = 90
+    # Deepens any jug from where its other settings leave it. Zero, where
+    # every jug saved before it stands, changes nothing.
+    juggier: float = 0
     # Screws sit as high as they fit; the arc slider can lower the inner
     # ones again.
     screw_arc: float = 0
     seat_depth: float = 6
-    # Jugs are pulled on hard and from every side: four screws, five on the
+    # Jugs are pulled on hard and from every side: four screws, six on the
     # two-handed one.
     screw_count: int = 4
     # The Handlebar shape: an oval bar arched off the wall on two feet.
@@ -76,6 +79,16 @@ CONTROLS[:0] = [
         step=1,
         unit="%",
         help="Scales the whole hold around the selected preset. Screw hole diameters stay the same.",
+    ),
+    dict(
+        key="juggier",
+        label="Juggier",
+        group="Grip",
+        min=0,
+        max=100,
+        step=1,
+        unit="%",
+        help="Deepens the bucket behind the lip and adds body below it, so the screws keep their hold on the wall. Works from any starting point; uses more plastic.",
     ),
     dict(
         key="grip_quality",
@@ -169,59 +182,87 @@ CONTROLS.append(
         help="Zero keeps every screw as high as it fits, which holds best. More moves the inner screws down, away from the lip. Outer screws stay put; available material limits the offset.",
     )
 )
-# The preset the lab opens on: a full-width bucket. The Board jug's strong
-# wrap leaves about 45 mm of its width deep enough to hook a finger behind;
-# this keeps about 95 mm, a whole hand, under a deeper lip.
+def _incut(bite):
+    # Preserve the established 90% -> 56 degree bite, then ease toward
+    # 60 degrees above that point instead of allowing a folded-over grip.
+    return 20 + bite * 0.4 if bite <= 90 else 56 + (bite - 90) * 4 / 90
+
+
+def _jug(grip_quality, **settings):
+    """A jug preset, with the incut its bite stands for."""
+    return Parameters(
+        grip_quality=grip_quality, incut=_incut(grip_quality), **settings
+    )
+
+
+# The presets balance two things that pull against each other: a deep bucket
+# to hook, and screws high on the wall. The back behind the bucket is gone,
+# so only ends that sweep in to the wall give a screw somewhere high to go,
+# and a body reaching well below the grip lengthens its lever. Jugs without
+# those ripped out of cheap plywood. Each of these holds its top screws at
+# about 70 to 85% of its height.
 #
-# It is a preset rather than new Parameters() defaults on purpose. Links and
-# saved presets store only what differs from the defaults, so changing those
-# would reshape every jug already shared.
+# They are presets rather than new Parameters() defaults on purpose. Links
+# and saved presets store only what differs from the defaults, so changing
+# those would reshape every jug already shared.
 START = "Bucket jug"
 PRESETS = {
-    START: Parameters(
-        width=134,
-        edge_depth=76,
-        grip_quality=115,
-        incut=20 + 36 + 25 * 4 / 90,
-        lip_radius=13,
-        body_height=157,
-        body_rounding=30,
-        end_rounding=28,
-        bow=0,
-        end_wrap=25,
-        arc_rise=2,
+    # The one the lab opens on: a whole hand's width to hook.
+    START: _jug(
+        110,
+        width=157,
+        edge_depth=66,
+        lip_radius=10,
+        body_height=148,
+        body_rounding=23,
+        end_rounding=25,
+        bow=2,
+        end_wrap=73,
+        arc_rise=0.5,
     ),
-    "Board jug": Parameters(),
-    # About 12% larger than before, with a much longer reach and more bite:
-    # the trough behind the lip is twice as deep. Arc rise stretches the
-    # middle away from the wall, flattening its incut, so it stays low.
-    # 135% bite is 58° exactly, and the body is the height the fit lands
-    # on, so loading the preset reports no adjustment.
-    "Deep jug": Parameters(
-        width=158,
-        edge_depth=87.5,
-        grip_quality=135,
-        incut=58,
-        lip_radius=14,
-        body_height=180,
-        body_rounding=28,
-        end_rounding=21,
-        bow=12,
-        end_wrap=145,
-        arc_rise=5.5,
+    # Smaller and lower, for less plastic.
+    "Board jug": _jug(
+        135,
+        width=152,
+        edge_depth=58,
+        lip_radius=9.5,
+        body_height=139,
+        body_rounding=24,
+        end_rounding=22,
+        bow=3,
+        end_wrap=107,
+        arc_rise=3,
+    ),
+    # The deepest bucket, standing farthest off the wall.
+    "Deep jug": _jug(
+        115,
+        width=165,
+        edge_depth=84,
+        lip_radius=12,
+        body_height=177,
+        body_rounding=24,
+        end_rounding=18,
+        bow=-1,
+        end_wrap=111,
+        arc_rise=1,
     ),
     # A comfy bar to wrap a whole hand around, standing off the wall on two
     # feet with two screws each.
     "Handlebar": Parameters(shape="handlebar"),
-    # Wide enough for both hands and still 5% inside a 256 mm printer bed,
-    # with a gentler arch so five screws spread across the body instead of
-    # crowding the middle.
-    "Two-handed jug": Parameters(
-        width=253,
-        end_rounding=24,
-        bow=12,
-        end_wrap=50,
-        screw_count=5,
+    # Room for both hands, inside a 256 mm printer bed. Six screws in mirrored
+    # pairs: a fifth in the middle sat low, where it holds least.
+    "Two-handed jug": _jug(
+        125,
+        width=252,
+        edge_depth=70,
+        lip_radius=9.5,
+        body_height=156,
+        body_rounding=25,
+        end_rounding=22,
+        bow=-2,
+        end_wrap=85,
+        arc_rise=3.5,
+        screw_count=6,
     ),
 }
 
@@ -257,19 +298,18 @@ def parse_parameters(values):
     rise = merged.pop("arc_rise")
     size = merged.pop("size")
     bite = merged.pop("grip_quality")
+    juggier = merged.pop("juggier")
     screw_arc = merged.pop("screw_arc")
     bar = {key: merged.pop(key) for key in ("bar_span", "bar_clearance", "bar_thickness")}
     if any(
         isinstance(v, bool) or not isinstance(v, (int, float))
-        for v in (wrap, rise, size, bite, screw_arc, *bar.values())
+        for v in (wrap, rise, size, bite, juggier, screw_arc, *bar.values())
     ):
         raise ValueError("Grip controls must be numbers.")
-    # Preserve the established 90% -> 56 degree bite, then ease toward
-    # 60 degrees above that point instead of allowing a folded-over grip.
-    merged["incut"] = 20 + bite * 0.4 if bite <= 90 else 56 + (bite - 90) * 4 / 90
+    merged["incut"] = _incut(bite)
     parsed = crimp.parse_parameters(merged, jug=True)
     return Parameters(
-        **(asdict(parsed) | {"size": size}), end_wrap=wrap, arc_rise=rise, grip_quality=bite,
+        **(asdict(parsed) | {"size": size}), end_wrap=wrap, arc_rise=rise, grip_quality=bite, juggier=juggier,
         screw_arc=screw_arc, shape=shape, **bar,
     )
 

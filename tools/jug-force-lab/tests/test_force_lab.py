@@ -240,7 +240,9 @@ class AnalysisTests(unittest.TestCase):
         self.assertAlmostEqual(across[0], 40, delta=0.5)
 
     def test_a_picked_point_snaps_to_the_surface(self):
-        target = JUG.display.vertices[123]
+        # The outermost point of the lip.
+        vertices = JUG.display.vertices
+        target = vertices[np.argmax(vertices[:, 2])]
         point = force.analyze(JUG, force.Load(point=tuple(target + 0.3)))["load"]["point"]
         np.testing.assert_allclose(point, target, atol=0.01)
 
@@ -312,7 +314,9 @@ class ScrewTests(unittest.TestCase):
 
     def test_more_thread_in_the_wall_grips_harder(self):
         # 10 mm past the deepest seat: less than the 12 mm of thread a screw needs.
-        short = force.analyze(JUG, force.Load(), screw_length=max(h.seat for h in JUG.holes) + 10)
+        # On a 12 mm seat, since no screw comes shorter than 20 mm.
+        jug = holds.generated("jug", {"auto_seat": False, "seat_depth": 12})
+        short = force.analyze(jug, force.Load(), screw_length=max(h.seat for h in jug.holes) + 10)
         self.assertLess(short["fasteners"][0]["capacity"]["wall"], DEFAULT["fasteners"][0]["capacity"]["wall"])
         self.assertTrue(any("too short" in n for n in short["notes"]))
 
