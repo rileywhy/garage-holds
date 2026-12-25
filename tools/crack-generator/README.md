@@ -4,15 +4,15 @@ A crack to jam fingers, hands or fists in: its width at the mouth, how far
 it runs in, each face's flare (out, wider at the mouth, or in, wider inside
 so a jam locks behind the mouth), a constriction partway along it for locks,
 the jam angle those locks are turned to for a steep wall or a roof, the
-rounding of its lips, its length up the wall, the thickness of each side
-and the back behind the floor, and a seeded wander from side to side. It
-comes as one block with the crack through it, or as one side of a crack to
-print twice, mirror one in the slicer and mount apart, which makes a wide
-crack from less plastic and a smaller bed. On the site it runs as a Vercel
-Python function (`api/crack.py`) behind `/make/crack`, on the same React
-shell as the other parametric labs (`src/features/hold-lab`). It is labelled
-experimental on the site: it generates, exports a closed solid and mounts,
-and the controls may still move around.
+rounding of its lips, its length up the wall, the thickness of each side and
+the back behind the floor, and a seeded wander from side to side. It comes
+as one block with the crack through it, or as one side of a crack to print
+twice, one of them mirrored (the switch under Scale), and mount apart, which
+makes a wide crack from less plastic and a smaller bed. On the site it runs
+as a Vercel Python function (`api/crack.py`) behind `/make/crack`, on the
+same React shell as the other parametric labs (`src/features/hold-lab`). It
+is labelled experimental on the site: it generates, exports a closed solid
+and mounts, and the controls may still move around.
 
 The lab is built for board climbers first. It opens on START, a finger lock
 turned for a 40 degree board, on the board view, with the board's angle as

@@ -31,11 +31,13 @@ export function texturedStlFilename(settings: {
   tileMm: number;
   depthMm: number;
   reverse: boolean;
+  mirrored?: boolean;
   painted: boolean;
   seed: number;
 }) {
   const { hold, pattern, tileMm, depthMm, reverse, painted, seed } = settings;
+  const side = settings.mirrored ? "-mirrored" : "";
   const name = filenamePart(hold.replace(/\.stl$/i, "")) || "hold";
   const mode = `${reverse ? "-reversed" : ""}${painted ? "-painted" : ""}`;
-  return `${name}--${pattern}--tile${tileMm}mm-depth${depthMm}mm${mode}-seed${seed}.stl`;
+  return `${name}${side}--${pattern}--tile${tileMm}mm-depth${depthMm}mm${mode}-seed${seed}.stl`;
 }

@@ -13,6 +13,7 @@ import Link from "next/link";
 import { labSettingsHref } from "@/features/lab-link/lab-link";
 import { Mesh, type BufferGeometry } from "three";
 import { STLExporter } from "three/addons/exporters/STLExporter.js";
+import { mirrorGeometry } from "@/features/holds/mirror";
 import { holdGeometry } from "@/features/holds/stl-scene";
 import { MAX_STL_PREVIEW_BYTES } from "@/features/holds/stl-limits";
 import { Viewer, isDarkTheme } from "@/features/model-viewer/viewer";
@@ -28,7 +29,12 @@ import {
   type TexturePattern,
 } from "./height-map";
 import { loadHoldLink } from "./hold-source";
-import { createPaintMask, paintSegment, type PaintMask } from "./paint-mask";
+import {
+  createPaintMask,
+  mirrorPaintMask,
+  paintSegment,
+  type PaintMask,
+} from "./paint-mask";
 import { ROCK_PATTERNS } from "./rock-patterns";
 import {
   loadSavedPresets,
@@ -146,6 +152,7 @@ export function TextureLab({
   const [source, setSource] = useState<{
     label: string;
     geometry: BufferGeometry;
+    mirrored?: boolean;
   }>();
   const [link, setLink] = useState("");
   const [loading, setLoading] = useState(false);
@@ -331,6 +338,18 @@ export function TextureLab({
     importLink(link);
   }
 
+  // The hold left for right, with its painted coverage.
+  function mirrorSource() {
+    if (!source) return;
+    setSource({
+      ...source,
+      geometry: mirrorGeometry(source.geometry.clone()),
+      mirrored: !source.mirrored,
+    });
+    setMask(mask && mirrorPaintMask(mask));
+    setUndo(undo && mirrorPaintMask(undo));
+  }
+
   function openFile(file: File) {
     void load(async () => {
       if (file.size > MAX_STL_PREVIEW_BYTES)
@@ -448,6 +467,7 @@ export function TextureLab({
       new Blob([data.buffer as ArrayBuffer], { type: "model/stl" }),
       texturedStlFilename({
         hold: source?.label ?? "Sample hold",
+        mirrored: Boolean(source?.mirrored),
         pattern,
         tileMm,
         depthMm,
@@ -531,6 +551,17 @@ export function TextureLab({
               }}
             />
           </label>
+          {source && (
+            <label className="lab-toggle">
+              <input
+                type="checkbox"
+                checked={Boolean(source.mirrored)}
+                disabled={loading}
+                onChange={mirrorSource}
+              />
+              Mirror left to right
+            </label>
+          )}
           {source && (
             <button
               type="button"

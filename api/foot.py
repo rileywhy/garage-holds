@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import custom_mounting  # noqa: E402
+from tools import custom_mounting, mirror  # noqa: E402
 
 # Namespace imports keep this engine separate from Crimp Lab's modules.
 engine = importlib.import_module("tools.foot-generator.geometry")
@@ -26,8 +26,8 @@ MAX_BODY = 16384
 
 
 @lru_cache(maxsize=8)
-def cached_model(parameters, quality, holes=""):
-    return custom_mounting.build(engine.build, parameters, quality, holes)
+def cached_model(parameters, quality, holes="", mirrored=False):
+    return mirror.build(engine.build, parameters, quality, holes, mirrored)
 
 
 class handler(BaseHTTPRequestHandler):
@@ -47,7 +47,7 @@ class handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
-        self.send(200, custom_mounting.schema(contract.schema()))
+        self.send(200, mirror.schema(custom_mounting.schema(contract.schema())))
 
     def do_POST(self):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -63,15 +63,20 @@ class handler(BaseHTTPRequestHandler):
             action = request.get("action")
             if action not in {"preview", "stl", "validate"}:
                 raise ValueError("Unknown action.")
-            values, holes = custom_mounting.split(request.get("parameters", {}))
+            values, mirrored = mirror.split(request.get("parameters", {}))
+            values, holes = custom_mounting.split(values)
             p = contract.parse_parameters(values)
             if action == "validate":
                 self.send(
                     200,
-                    dict(parameters=custom_mounting.settings(asdict(p), holes)),
+                    dict(
+                        parameters=mirror.settings(
+                            custom_mounting.settings(asdict(p), holes), mirrored
+                        )
+                    ),
                 )
             elif action == "stl":
-                model = cached_model(p, "export", holes)
+                model = cached_model(p, "export", holes, mirrored)
                 self.send(
                     200,
                     model.mesh.export(file_type="stl"),
@@ -79,14 +84,17 @@ class handler(BaseHTTPRequestHandler):
                     f"foot-{model.parameters.width:g}mm.stl",
                 )
             else:
-                model = cached_model(p, "preview", holes)
+                model = cached_model(p, "preview", holes, mirrored)
                 self.send(
                     200,
-                    custom_mounting.report(
-                        model.preview()
-                        | dict(design=contract.design_document(model.parameters)),
-                        model,
-                        holes,
+                    mirror.report(
+                        custom_mounting.report(
+                            model.preview()
+                            | dict(design=contract.design_document(model.parameters)),
+                            model,
+                            holes,
+                        ),
+                        mirrored,
                     ),
                 )
         except (ValueError, TypeError, OverflowError, json.JSONDecodeError) as error:

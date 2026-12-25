@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import { HoldVisual } from "@/components/hold-art";
 import { PhotoGallery } from "./photo-gallery";
-import { DownloadLink } from "./download-link";
+import { DownloadLink, MirroredDownload } from "./download-link";
 import { SaveButton } from "@/components/save-button";
 import { LicenseSummary } from "@/components/license-summary";
 import { FeedbackWidget } from "@/features/feedback/feedback-widget";
@@ -192,6 +192,13 @@ export function HoldDetail({
                       <strong title={file.name}>{file.name}</strong>
                       <small>{formatBytes(file.bytes)} · Original file</small>
                     </div>
+                    {file.url && file.extension.toLowerCase() === "stl" && (
+                      <MirroredDownload
+                        url={file.url}
+                        name={file.name}
+                        hold={hold.id}
+                      />
+                    )}
                     {file.url ? (
                       <DownloadLink
                         url={file.url}

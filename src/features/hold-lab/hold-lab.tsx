@@ -86,6 +86,7 @@ import {
   formatHoles,
   seedHoles,
 } from "./custom-mounting";
+import { MIRROR, mirrorOn, mirrorSettings } from "./mirror";
 import { Profile } from "./profile";
 
 const GROUPS = ["Grip", "Shape", "Mounting"] as const;
@@ -538,7 +539,7 @@ export function HoldLab({
       const response = await post(kind, "stl", snapshot);
       download(
         await response.blob(),
-        labFilename(kind, preview.dimensions, "stl"),
+        labFilename(kind, preview.dimensions, "stl", mirrorOn(snapshot)),
       );
       trackEvent({ name: "export_stl", lab: kind });
       if (request === sequence.current)
@@ -560,7 +561,12 @@ export function HoldLab({
     if (!design || !preview) return;
     download(
       new Blob([JSON.stringify(design, null, 2)], { type: "application/json" }),
-      labFilename(kind, preview.dimensions, "json"),
+      labFilename(
+        kind,
+        preview.dimensions,
+        "json",
+        mirrorOn(design.parameters),
+      ),
     );
     trackEvent({ name: "lab_settings", lab: kind, action: "save" });
   }
@@ -664,6 +670,16 @@ export function HoldLab({
             onChange={change}
             onReset={() => resetControl("size")}
           />
+        )}
+        {schema && MIRROR in schema.defaults && (
+          <label className="lab-toggle">
+            <input
+              type="checkbox"
+              checked={mirrorOn(parameters)}
+              onChange={() => edit(mirrorSettings)}
+            />
+            Mirror left to right
+          </label>
         )}
         <div className="lab-tabs" role="tablist" aria-label="Design controls">
           {GROUPS.map((name, index) => (

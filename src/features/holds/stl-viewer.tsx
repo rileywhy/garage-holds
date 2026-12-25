@@ -35,11 +35,13 @@ export function StlViewer({
   const container = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ViewName>("three-quarter");
   const [boardAngle, setBoardAngle] = useState(DEFAULT_BOARD_ANGLE);
+  const [mirrored, setMirrored] = useState(false);
   const { viewer, ready, failed, no3d } = useModelViewer(
     container,
     { key: file.id, url: file.url },
     {
       orientation: file.orientation,
+      mirrored,
       color,
       view: "three-quarter",
       turning: true,
@@ -102,6 +104,14 @@ export function StlViewer({
               {option.label}
             </button>
           ))}
+          <button
+            type="button"
+            aria-pressed={mirrored}
+            title="Show this hold left for right"
+            onClick={() => setMirrored(!mirrored)}
+          >
+            Mirror
+          </button>
           {view === "board" && (
             <label className="stl-viewer-angle">
               <span>Board {boardAngle}°</span>

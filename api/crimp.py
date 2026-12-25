@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from geometry import build  # noqa: E402
 from parameters import design_document, parse_parameters, schema  # noqa: E402
 
-from tools import custom_mounting  # noqa: E402
+from tools import custom_mounting, mirror  # noqa: E402
 
 MAX_BODY = 16384
 
@@ -27,8 +27,8 @@ MAX_BODY = 16384
 # Parameters are a frozen dataclass, so equal settings share one build; the
 # preview that is on screen and the export that follows it hit the cache.
 @lru_cache(maxsize=8)
-def cached_model(parameters, quality, holes=""):
-    return custom_mounting.build(build, parameters, quality, holes)
+def cached_model(parameters, quality, holes="", mirrored=False):
+    return mirror.build(build, parameters, quality, holes, mirrored)
 
 
 class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
@@ -48,7 +48,7 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
         self.wfile.write(body)
 
     def do_GET(self):
-        self.send(200, custom_mounting.schema(schema()))
+        self.send(200, mirror.schema(custom_mounting.schema(schema())))
 
     def do_POST(self):
         if self.headers.get("Content-Type", "").split(";")[0] != "application/json":
@@ -64,15 +64,20 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
             action = request.get("action")
             if action not in {"preview", "stl", "validate"}:
                 raise ValueError("Unknown action.")
-            values, holes = custom_mounting.split(request.get("parameters", {}))
+            values, mirrored = mirror.split(request.get("parameters", {}))
+            values, holes = custom_mounting.split(values)
             p = parse_parameters(values)
             if action == "validate":
                 self.send(
                     200,
-                    dict(parameters=custom_mounting.settings(asdict(p), holes)),
+                    dict(
+                        parameters=mirror.settings(
+                            custom_mounting.settings(asdict(p), holes), mirrored
+                        )
+                    ),
                 )
             elif action == "stl":
-                mesh = cached_model(p, "export", holes).mesh
+                mesh = cached_model(p, "export", holes, mirrored).mesh
                 self.send(
                     200,
                     mesh.export(file_type="stl"),
@@ -80,14 +85,17 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
                     f"crimp-{p.edge_depth * (p.size / 100):g}mm-{p.incut:g}deg.stl",
                 )
             else:
-                model = cached_model(p, "preview", holes)
+                model = cached_model(p, "preview", holes, mirrored)
                 self.send(
                     200,
-                    custom_mounting.report(
-                        model.preview()
-                        | dict(design=design_document(model.parameters)),
-                        model,
-                        holes,
+                    mirror.report(
+                        custom_mounting.report(
+                            model.preview()
+                            | dict(design=design_document(model.parameters)),
+                            model,
+                            holes,
+                        ),
+                        mirrored,
                     ),
                 )
         except (ValueError, TypeError, OverflowError, json.JSONDecodeError) as error:
