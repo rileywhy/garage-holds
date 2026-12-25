@@ -111,6 +111,20 @@ async function changeSlider(slider: Locator) {
   return changed;
 }
 
+browserTest("home carousel works without Element.scrollTo", async (page) => {
+  // Some browsers lack it; the call used to take the whole homepage down.
+  await page.addInitScript(() => {
+    Reflect.deleteProperty(Element.prototype, "scrollTo");
+  });
+  await page.goto("/");
+  const carousel = page.getByRole("region", { name: "Explore Hold Labs" });
+  await carousel.getByRole("button", { name: `Show ${LABS[2].name}` }).click();
+  await page.waitForFunction(() => {
+    const track = document.querySelector(".lab-carousel-track");
+    return track && Math.abs(track.scrollLeft - 2 * track.clientWidth) < 2;
+  });
+});
+
 browserTest("home carousel dots, arrows and lab links", async (page) => {
   assert.ok((await page.goto("/"))?.ok());
   const carousel = page.getByRole("region", { name: "Explore Hold Labs" });
