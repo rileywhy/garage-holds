@@ -1,3 +1,5 @@
+import { GENERATOR_LABS } from "@/features/labs/labs";
+
 // Shareable lab links. The settings that differ from the generator's
 // defaults ride in the query string, readable and editable by hand:
 //
@@ -156,10 +158,18 @@ export function linkSearch(
   return text ? `?${text}` : "";
 }
 
-// The bare pinch route opens Round Pinch. A link to the classic generator
-// needs a query even when the person saved its exact defaults.
+// A saved shape's link. One saved at its lab's exact defaults has an empty
+// query, but the bare page may open on something else: Round Pinch for the
+// classic pinch, a preset for a lab whose schema has a start. One setting at
+// its default says which was meant; size is 100 in every generator's
+// defaults, and those never change (openingShape).
 export function labSettingsHref(pathname: string, search: string) {
-  return pathname + (search || (pathname === "/make/pinch" ? "?legacy=1" : ""));
+  if (search) return pathname + search;
+  if (pathname === "/make/pinch") return `${pathname}?legacy=1`;
+  const generated = GENERATOR_LABS.some(
+    ({ slug }) => pathname === `/make/${slug}`,
+  );
+  return generated ? `${pathname}?size=100` : pathname;
 }
 
 // Match only keys the classic generator reads. Referral parameters and
