@@ -49,13 +49,13 @@ closed pocket, wider or taller for 6 mm of face around the mouth and its lip,
 and for 6 mm of back around an open pocket's exit, never past the sliders.
 Hardware is then fitted on a proxy body with the pocket's shadow removed at
 every height, so no recess or shank can open into the cavity; the real body
-is drilled. Screws mirror each other either side of the pocket, with a third
-on the middle line below it; on a body too narrow for that, they go above and
-below the pocket instead. When they could only crowd together over or beside
-the pocket, the body grows until they spread out, up to the sliders; past
-that, if a screw still has nowhere to go, the opening shrinks. Pocket angle
-turns the pocket on the face and Pocket position moves it up or down; the
-screws follow the pocket's own axes. Overall scale multiplies the body only;
+is drilled. There are always four screws, in a level rectangle about the
+middle of the hold, so it mounts on the same holes either way up: as square
+and as wide as clears the pocket in all four corners. When no level rectangle
+fits, one turned with the pocket is tried, then the body grows, up to the
+sliders; past that the opening shrinks. Pocket angle turns the pocket on the
+face and Pocket position moves it up or down; the screws stay centred on the
+hold. Overall scale multiplies the body only;
 the opening and the hardware stay in millimetres, so a small scale leaves
 room only for a small opening.
 
