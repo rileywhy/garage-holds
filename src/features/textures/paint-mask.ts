@@ -24,6 +24,15 @@ export function createPaintMask(
   };
 }
 
+// The same coverage on a hold mirrored left for right (X negated).
+export function mirrorPaintMask(mask: PaintMask): PaintMask {
+  const pixels = new Uint8Array(mask.pixels.length);
+  for (let row = 0; row < SIZE; row++)
+    for (let col = 0; col < SIZE; col++)
+      pixels[row * SIZE + col] = mask.pixels[row * SIZE + SIZE - 1 - col];
+  return { ...mask, x: -(mask.x + mask.step * (SIZE - 1)), pixels };
+}
+
 export function sampleCoverage(mask: PaintMask, x: number, y: number) {
   const col = clamp01((x - mask.x) / (mask.step * (SIZE - 1))) * (SIZE - 1);
   const row = clamp01((y - mask.y) / (mask.step * (SIZE - 1))) * (SIZE - 1);

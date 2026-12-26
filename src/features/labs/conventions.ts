@@ -31,13 +31,15 @@ export const LAB_COPY = {
 };
 
 // crimp-120x40x28mm.stl: the lab and the hold's size, the same everywhere.
+// Its mirrored twin has the same size, so its name says which it is.
 export function labFilename(
   lab: string,
   dimensions: number[],
   extension: "stl" | "json",
+  mirrored = false,
 ) {
   const size = dimensions.map((mm) => String(Math.round(mm))).join("x");
-  return `${lab}-${size}mm.${extension}`;
+  return `${lab}-${size}mm${mirrored ? "-mirrored" : ""}.${extension}`;
 }
 
 // "120 × 40 × 28 mm · 4.72 × 1.57 × 1.10 in"

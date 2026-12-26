@@ -205,6 +205,7 @@ const CLASSIC_PINCH_SETTINGS = new Set([
   "bolt_diameter",
   "bolt_head_diameter",
   "custom_holes",
+  "mirror",
 ]);
 
 export function hasPinchSettings(keys: Iterable<string>) {

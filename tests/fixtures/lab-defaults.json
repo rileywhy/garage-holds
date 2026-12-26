@@ -29,7 +29,8 @@
       "auto_seat": true,
       "seat_depth": 11,
       "size": 100,
-      "custom_holes": ""
+      "custom_holes": "",
+      "mirror": false
     },
     "stlBytes": 2560084
   },
