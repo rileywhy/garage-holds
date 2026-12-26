@@ -32,7 +32,11 @@ before(async () => {
 });
 after(async () => browser?.close());
 
-function browserTest(name: string, body: (page: Page) => Promise<void>) {
+function browserTest(
+  name: string,
+  body: (page: Page) => Promise<void>,
+  expected?: RegExp,
+) {
   test(name, { timeout: 85_000 }, async () => {
     const page = await browser.newPage({ baseURL, reducedMotion: "reduce" });
     page.setDefaultTimeout(25_000);
@@ -48,7 +52,8 @@ function browserTest(name: string, body: (page: Page) => Promise<void>) {
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error") errors.push(message.text());
+      if (message.type() === "error" && !expected?.test(message.text()))
+        errors.push(message.text());
     });
     try {
       await body(page);
@@ -448,3 +453,130 @@ async function lean(path: string) {
   assert.ok(volume > 0, "The outside should face out");
   return moment / volume - (low + high) / 2;
 }
+
+// Real holds from the labs, put through the Screw Lab in the states STLs
+// turn up in. Each lands with its back on the wall, centred on it, and the
+// way up its file has it.
+const FOREIGN: { lab: string; search: string; state: string; at: number[] }[] =
+  [
+    // Standing on end, far from the origin, saved as text.
+    { lab: "sloper", search: "screws=false", state: "text", at: [30, 10] },
+    // Every face inside out.
+    { lab: "foot", search: "screws=false", state: "inside-out", at: [6, 0] },
+    // A block pushed into it and never joined.
+    { lab: "crimp", search: "screws=false", state: "overlapping", at: [20, 0] },
+    // Lopsided, with holes of its own already.
+    {
+      lab: "roundpinch",
+      search: "offset=35&bend=14",
+      state: "plain",
+      at: [0, 18],
+    },
+  ];
+
+async function openStl(page: Page, name: string, path: string) {
+  await page.getByLabel(/^Open (an|another) STL$/).setInputFiles({
+    name,
+    mimeType: "model/stl",
+    buffer: await readFile(path),
+  });
+}
+
+for (const { lab, search, state, at } of FOREIGN)
+  browserTest(`Screw Lab: drills a ${lab} hold, ${state}`, async (page) => {
+    const folder = await mkdtemp(join(tmpdir(), "screw-"));
+    try {
+      await previewAfter(page, `/api/${lab}`, () =>
+        page.goto(`/make/${lab}?${search}`),
+      );
+      const made = await download(
+        page,
+        page.getByRole("button", { name: "Export STL", exact: true }),
+      );
+      const upload = join(folder, "upload.stl");
+      await python("foreign-stl.py", state, made.path, upload);
+
+      await page.goto("/make/screw");
+      await openStl(page, "found.stl", upload);
+      await page.getByText("Drill the holes to cut them.").waitFor();
+      const [x, y] = at;
+      for (const [name, value] of [
+        ["x", x],
+        ["y", y],
+        ["depth", 5],
+      ]) {
+        const field = page.getByLabel(`Hole 1 ${name} (mm)`);
+        await field.fill(String(value));
+        await field.press("Enter");
+      }
+      const drill = async (name: string) => {
+        await page
+          .getByRole("button", { name: "Drill holes", exact: true })
+          .click();
+        await page.getByText("Drilled and ready to download.").waitFor();
+        const file = await download(
+          page,
+          page.getByRole("button", { name: "Download STL", exact: true }),
+        );
+        assert.equal(file.name, name);
+        return file.path;
+      };
+      const drilled = await drill("found-drilled.stl");
+      await page
+        .getByRole("checkbox", { name: "Mirror left to right" })
+        .check();
+      const mirrored = await drill("found-mirrored-drilled.stl");
+      console.log(
+        lab,
+        state,
+        await python(
+          "drilled-stl.py",
+          upload,
+          made.path,
+          drilled,
+          mirrored,
+          String(x),
+          String(y),
+        ),
+        await python("mirrored-pair.py", drilled, mirrored),
+      );
+    } finally {
+      await rm(folder, { recursive: true });
+    }
+  });
+
+browserTest(
+  "Screw Lab: says why a file cannot be drilled",
+  async (page) => {
+    const folder = await mkdtemp(join(tmpdir(), "screw-"));
+    try {
+      const torn = join(folder, "torn.stl");
+      await python(
+        "foreign-stl.py",
+        "torn",
+        fileURLToPath(
+          new URL("../fixtures/preview-shape.stl", import.meta.url),
+        ),
+        torn,
+      );
+      await page.goto("/make/screw");
+      await openStl(page, "torn.stl", torn);
+      await page
+        .getByRole("button", { name: "Drill holes", exact: true })
+        .click();
+      await page.getByText(/^This STL is not one closed shape/).waitFor();
+      assert.equal(
+        await page.getByRole("button", { name: "Download STL" }).count(),
+        0,
+      );
+      // Not an STL at all: said at once, and the page still works.
+      const text = join(folder, "text.stl");
+      await writeFile(text, "This is not a model.");
+      await openStl(page, "text.stl", text);
+      await page.locator(".lab-stage-error").waitFor();
+    } finally {
+      await rm(folder, { recursive: true });
+    }
+  },
+  /status of 400/,
+);

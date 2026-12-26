@@ -24,6 +24,9 @@ export default function HoldLabsPage() {
         </Link>{" "}
         <Link href="/orca-textures" className="button button-outline">
           OrcaSlicer texture guide
+        </Link>{" "}
+        <Link href="/make/screw" className="button button-outline">
+          Add screw holes to an STL
         </Link>
       </p>
       <div className={styles.grid}>

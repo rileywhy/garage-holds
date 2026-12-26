@@ -110,6 +110,7 @@ export const CLIENT_ROUTES = [
   "/make",
   ...ALL_LABS.map(({ href }) => href),
   "/make/texture",
+  "/make/screw",
   "/orca-textures",
   "/phone/[session]",
   "/privacy",

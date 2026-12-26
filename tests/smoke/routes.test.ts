@@ -149,7 +149,7 @@ test("the sitemap lists exactly the lab routes", async () => {
   const xml = await response.text();
   const labRoutes = [...xml.matchAll(/<loc>[^<]+(\/make\/[^<]+)<\/loc>/g)]
     .map(([, route]) => route)
-    .filter((route) => route !== "/make/texture");
+    .filter((route) => !["/make/texture", "/make/screw"].includes(route));
   assert.deepEqual(
     labRoutes,
     LABS.map(({ href }) => href),

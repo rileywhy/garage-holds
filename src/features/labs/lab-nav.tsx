@@ -31,6 +31,14 @@ export function LabNav({ current }: { current: string }) {
             texture
           </Link>
         </li>
+        <li>
+          <Link
+            href="/make/screw"
+            aria-current={current === "screw" ? "page" : undefined}
+          >
+            screw
+          </Link>
+        </li>
       </ul>
     </nav>
   );

@@ -30,7 +30,7 @@ export function CustomMountingEditor({
   color,
   onChange,
 }: {
-  preview: Preview | null;
+  preview: Pick<Preview, "vertices" | "faces" | "mounting_notes"> | null;
   parameters: Parameters;
   // The lab's model colour, as the 3D view draws the hold (its default
   // when the lab names none).
@@ -50,6 +50,11 @@ export function CustomMountingEditor({
   const [selected, setSelected] = useState(0);
   const holes = dragging?.holes ?? committed;
   const canvas = useRef<HTMLCanvasElement>(null);
+  // The shaded hold without its holes, kept between redraws: a drag moves
+  // only the holes, and an uploaded hold can have half a million triangles.
+  const body = useRef<{ key: unknown[]; image: HTMLCanvasElement } | null>(
+    null,
+  );
 
   // The frame is kept while the hold is rebuilt with new holes, so the
   // drawing does not jump: it follows the body, not the holes.
@@ -88,30 +93,23 @@ export function CustomMountingEditor({
       frame.height,
     );
     const styles = getComputedStyle(element);
-    const body = `#${(color ?? 0xc9b9a5).toString(16).padStart(6, "0")}`;
     const recess =
       styles.getPropertyValue("--lab-mount-hole").trim() || "#c2410c";
-    // Triangles from the wall outward, so the parts standing furthest off
-    // the wall are drawn last, on top.
-    const v = preview.vertices;
-    const faces = preview.faces
-      .map((f) => ({ f, z: (v[f[0]][2] + v[f[1]][2] + v[f[2]][2]) / 3 }))
-      .sort((a, b) => a.z - b.z);
-    const deepest = frame.maxZ || 1;
-    for (const { f, z } of faces) {
-      g.beginPath();
-      g.moveTo(v[f[0]][0], v[f[0]][1]);
-      g.lineTo(v[f[1]][0], v[f[1]][1]);
-      g.lineTo(v[f[2]][0], v[f[2]][1]);
-      g.closePath();
-      g.globalAlpha = 1;
-      g.fillStyle = body;
-      g.fill();
-      g.fillStyle = "#000";
-      g.globalAlpha = 0.45 * (1 - z / deepest);
-      g.fill();
+    const key = [preview, frame, color, element.width, element.height];
+    if (!body.current?.key.every((part, i) => part === key[i])) {
+      const image = document.createElement("canvas");
+      image.width = element.width;
+      image.height = element.height;
+      const layer = image.getContext("2d");
+      if (!layer) return;
+      layer.setTransform(g.getTransform());
+      drawBody(layer, preview, frame.maxZ || 1, color);
+      body.current = { key, image };
     }
-    g.globalAlpha = 1;
+    g.save();
+    g.resetTransform();
+    g.drawImage(body.current!.image, 0, 0);
+    g.restore();
     holes.forEach((hole, index) => {
       const { shank, head } = holeDiameters(parameters, hole);
       g.lineWidth = (index === selected ? 2 : 1.2) / scale;
@@ -281,6 +279,33 @@ export function CustomMountingEditor({
       )}
     </div>
   );
+}
+
+// Triangles from the wall outward, so the parts standing furthest off the
+// wall are drawn last, on top.
+function drawBody(
+  g: CanvasRenderingContext2D,
+  { vertices: v, faces }: Pick<Preview, "vertices" | "faces">,
+  deepest: number,
+  color = 0xc9b9a5,
+) {
+  const body = `#${color.toString(16).padStart(6, "0")}`;
+  const sorted = faces
+    .map((f) => ({ f, z: (v[f[0]][2] + v[f[1]][2] + v[f[2]][2]) / 3 }))
+    .sort((a, b) => a.z - b.z);
+  for (const { f, z } of sorted) {
+    g.beginPath();
+    g.moveTo(v[f[0]][0], v[f[0]][1]);
+    g.lineTo(v[f[1]][0], v[f[1]][1]);
+    g.lineTo(v[f[2]][0], v[f[2]][1]);
+    g.closePath();
+    g.globalAlpha = 1;
+    g.fillStyle = body;
+    g.fill();
+    g.fillStyle = "#000";
+    g.globalAlpha = 0.45 * (1 - z / deepest);
+    g.fill();
+  }
 }
 
 // A number that only changes the design on Enter or leaving the field, so

@@ -1,6 +1,6 @@
 import { Matrix4, Vector3, type BufferGeometry } from "three";
 import { prepareStlGeometry } from "./stl-geometry";
-import { getStlViewFrame } from "./stl-orientation";
+import { getStlViewFrame, uprightFrame } from "./stl-orientation";
 import {
   DEFAULT_ORIENTATION,
   orientationElements,
@@ -16,10 +16,12 @@ import {
 export function holdGeometry(
   data: ArrayBuffer,
   orientation: Orientation = DEFAULT_ORIENTATION,
+  upright = false,
 ): BufferGeometry {
   const geometry = prepareStlGeometry(data);
   try {
-    const frame = getStlViewFrame(geometry);
+    const found = getStlViewFrame(geometry);
+    const frame = upright ? uprightFrame(found) : found;
     const radius = Number(geometry.userData.radius) || 1;
     geometry.applyMatrix4(
       new Matrix4().makeBasis(frame.across, frame.depth, frame.up).transpose(),
