@@ -1,21 +1,13 @@
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Download,
-  FileBox,
-  ArrowUpRight,
-  Info,
-  Pencil,
-} from "lucide-react";
+import { ArrowLeft, FileBox, ArrowUpRight, Info, Pencil } from "lucide-react";
 import { HoldVisual } from "@/components/hold-art";
 import { PhotoGallery } from "./photo-gallery";
-import { DownloadLink, MirroredDownload } from "./download-link";
+import { FileList } from "./file-list";
 import { SaveButton } from "@/components/save-button";
 import { LicenseSummary } from "@/components/license-summary";
 import { FeedbackWidget } from "@/features/feedback/feedback-widget";
 import { SafetyNote } from "@/features/legal/safety-note";
 import { GRADE_BOARD_ANGLE, formatProblemGrade } from "./grades";
-import { formatBytes } from "./catalog";
 import { ReviewSection } from "@/features/reviews/review-section";
 import { DESIGN_METHOD_NOTES } from "./design-method";
 import type { Hold, Review } from "./types";
@@ -182,38 +174,7 @@ export function HoldDetail({
               <span className="result-count">{hold.files.length}</span>
             </h2>
             {hold.files.length ? (
-              <ul className="download-list">
-                {hold.files.map((file) => (
-                  <li key={file.id}>
-                    <span className="file-extension">
-                      {file.extension.toUpperCase()}
-                    </span>
-                    <div>
-                      <strong title={file.name}>{file.name}</strong>
-                      <small>{formatBytes(file.bytes)} · Original file</small>
-                    </div>
-                    {file.url && file.extension.toLowerCase() === "stl" && (
-                      <MirroredDownload
-                        url={file.url}
-                        name={file.name}
-                        hold={hold.id}
-                      />
-                    )}
-                    {file.url ? (
-                      <DownloadLink
-                        url={file.url}
-                        name={file.name}
-                        hold={hold.id}
-                        extension={file.extension}
-                      />
-                    ) : (
-                      <span className="icon-button" aria-hidden="true">
-                        <Download size={18} />
-                      </span>
-                    )}
-                  </li>
-                ))}
-              </ul>
+              <FileList files={hold.files} hold={hold.id} />
             ) : (
               <p className="small-note">No model files yet.</p>
             )}

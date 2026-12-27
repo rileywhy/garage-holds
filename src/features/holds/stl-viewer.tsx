@@ -8,6 +8,7 @@ import {
   DEFAULT_BOARD_ANGLE,
   MAX_BOARD_ANGLE,
 } from "@/features/model-viewer/board-preview";
+import { useMirrored } from "./mirrored";
 import { useModelViewer } from "./use-model-viewer";
 import type { Orientation } from "./orientation";
 
@@ -35,7 +36,7 @@ export function StlViewer({
   const container = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<ViewName>("three-quarter");
   const [boardAngle, setBoardAngle] = useState(DEFAULT_BOARD_ANGLE);
-  const [mirrored, setMirrored] = useState(false);
+  const [mirrored, setMirrored] = useMirrored();
   const { viewer, ready, failed, no3d } = useModelViewer(
     container,
     { key: file.id, url: file.url },
@@ -107,7 +108,7 @@ export function StlViewer({
           <button
             type="button"
             aria-pressed={mirrored}
-            title="Show this hold left for right"
+            title="Show and download this hold left for right"
             onClick={() => setMirrored(!mirrored)}
           >
             Mirror
