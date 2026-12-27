@@ -316,7 +316,7 @@ for (const setup of SETUPS)
       );
       assert.equal(
         model(await save("button", "hold-mirrored.3mf")),
-        model(new Uint8Array(PLACED)).replace(
+        model(new Uint8Array(threeMf(ITEM))).replace(
           "1 0 0 0 1 0 0 0 1 50 60 0",
           "-1 0 0 0 1 0 0 0 1 50 60 0",
         ),

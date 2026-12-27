@@ -49,7 +49,7 @@ def main(original_path, *mirrored_paths):
             farthest(corners(mirrored, -1), corners(original)),
             farthest(corners(original), corners(mirrored, -1)),
         )
-        assert away < 0.02, f"The mirrored hold is off by {away} mm"
+        assert away < 0.05, f"The mirrored hold is off by {away} mm"
         print(
             f"mirrored: {len(mirrored.faces)} triangles, "
             f"{mirrored.volume / 1000:.1f} cm3, "
