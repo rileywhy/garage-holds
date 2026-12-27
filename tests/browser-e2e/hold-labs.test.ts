@@ -730,6 +730,16 @@ browserTest(
     await ready(page, "1 bolt and 1 screw");
     await page.getByLabel("Remove hole 1").click();
     await ready(page, /: 1 screw, /);
+
+    // A look at the hold without holes does not lose the ones placed.
+    await page.getByRole("button", { name: "None", exact: true }).click();
+    await page.getByLabel("Hole 1 kind").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "By hand" }).click();
+    await ready(page, /: 1 screw, /);
+    assert.equal(
+      Number(await page.getByLabel("Hole 1 x (mm)").inputValue()),
+      moved,
+    );
   },
 );
 

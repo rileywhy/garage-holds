@@ -63,6 +63,9 @@ LONG = 180.0
 # row of holes sits.
 ROW_REACH = {1: 0.0, 2: 0.6, 3: 0.7, 4: 0.75}
 
+# A closed space inside a hold smaller than this, in mm³, is not worth keeping.
+BUBBLE = 100.0
+
 NOT_CLOSED = (
     "This STL is not one closed shape, so holes cannot be cut into it. "
     "Repair it in your slicer or CAD, then open it again."
@@ -303,15 +306,30 @@ def closed_body(vertices, faces) -> trimesh.Trimesh:
         solid = _manifold(vertices, np.asarray(faces)[:, ::-1])
     if solid.status() != manifold.Error.NoError or solid.is_empty():
         raise ValueError(NOT_CLOSED)
+    # Shapes pushed into each other in CAD and never joined become one. A
+    # shell facing in is the wall of a hollow when it is inside the rest,
+    # and otherwise a shape saved inside out. Bubbles a scan left are filled.
     parts = solid.decompose()
     if len(parts) > 1:
-        # Shapes pushed into each other in CAD and never joined.
-        solid = manifold.Manifold.batch_boolean(parts, manifold.OpType.Add)
-        parts = solid.decompose()
-    if len(parts) != 1:
-        raise ValueError(
-            f"This STL holds {len(parts)} separate parts. Open one hold at a time."
-        )
+        bodies = [part for part in parts if part.volume() > 0]
+        solid = manifold.Manifold.batch_boolean(bodies, manifold.OpType.Add)
+        hollows = []
+        for part in parts:
+            if part.volume() > -BUBBLE:
+                continue
+            shell = part.to_mesh()
+            shape = _manifold(shell.vert_properties[:, :3], shell.tri_verts[:, ::-1])
+            if (shape - solid).volume() < 1e-3 * shape.volume():
+                hollows.append(shape)
+            else:
+                solid += shape
+        count = custom_mounting.pieces(solid)
+        if count != 1:
+            raise ValueError(
+                f"This STL holds {count} separate parts. Open one hold at a time."
+            )
+        for shape in hollows:
+            solid -= shape
     return closed_mesh(solid, NOT_CLOSED)
 
 

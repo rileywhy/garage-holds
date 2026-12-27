@@ -134,6 +134,24 @@ class DrillTests(unittest.TestCase):
         self.assertTrue(drilled.is_watertight)
         self.assertEqual(len(_solid(drilled).decompose()), 1)
 
+    def test_a_hollow_stays_hollow(self):
+        inner = trimesh.creation.box(extents=(40, 20, 10))
+        inner.apply_translation((-15, 0, 15))
+        inner.faces = inner.faces[:, ::-1]
+        hollow = trimesh.util.concatenate([block(), inner])
+        drilled, _ = drill(hollow, custom_holes="s,25,0,8")
+        solid_too, _ = drill(block(), custom_holes="s,25,0,8")
+        self.assertTrue(drilled.is_watertight)
+        self.assertAlmostEqual(solid_too.volume - drilled.volume, 8000, delta=1)
+
+    def test_a_part_saved_inside_out_is_still_a_part(self):
+        extra = block((40, 40, 45), (30, 0))
+        extra.faces = extra.faces[:, ::-1]
+        pair = trimesh.util.concatenate([block(), extra])
+        drilled, _ = drill(pair, custom_holes="s,-20,0,8")
+        self.assertAlmostEqual(drilled.bounds[1][2], 45, places=3)
+        self.assertTrue(drilled.is_watertight)
+
     def test_what_cannot_be_drilled_says_why(self):
         opened = block()
         opened.update_faces(np.arange(len(opened.faces)) > 0)

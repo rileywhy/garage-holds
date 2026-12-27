@@ -306,11 +306,17 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
                 notes.append(f"holes {other_number} and {number} overlap")
     top = float(mesh.bounds[1, 2])
     drilled = drill(solid, holes, top)
-    if len(drilled.decompose()) != 1:
+    if pieces(drilled) != 1:
         raise ValueError(
             "The custom holes cut the hold into pieces. Move them apart or onto thicker plastic."
         )
     return _for_a_file(drilled), notes
+
+
+def pieces(solid) -> int:
+    """How many separate bodies a solid is. The walls of a hollow inside one
+    are a surface of their own too, facing in, and are not another body."""
+    return sum(part.volume() > 0 for part in solid.decompose())
 
 
 def _for_a_file(solid) -> trimesh.Trimesh:

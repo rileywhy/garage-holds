@@ -22,8 +22,12 @@ export interface ReliefSettings {
 
 const TRIANGLE_BUDGET = 500_000;
 
-// Split every edge at its midpoint. Each shared edge gets the same samples,
-// so displacement cannot open cracks where the original triangles meet.
+// Split every edge longer than edgeMm at its midpoint, and the halves again,
+// until none is. Whether an edge is split depends on that edge alone, so the
+// two triangles either side of it always agree and displacement cannot open
+// cracks where they meet. Going by edge, not by triangle, spends the budget
+// where the surface is coarse: a plain block with a few finely cut screw
+// holes still gets the detail on its big flat faces.
 export function refineSurface(
   source: BufferGeometry,
   edgeMm = 1.6,
@@ -32,58 +36,104 @@ export function refineSurface(
   const positions = source.getAttribute("position");
   const indices = source.getIndex();
   const count = indices?.count ?? positions.count;
-  const point = (i: number) => {
+  const corners = new Float64Array(count * 3);
+  for (let i = 0; i < count; i++) {
     const vertex = indices?.getX(i) ?? i;
-    return [
-      positions.getX(vertex),
-      positions.getY(vertex),
-      positions.getZ(vertex),
-    ];
-  };
-  let longest = 0;
-  for (let i = 0; i < count; i += 3) {
-    const a = point(i),
-      b = point(i + 1),
-      c = point(i + 2);
-    longest = Math.max(longest, edge(a, b), edge(b, c), edge(c, a));
+    corners[3 * i] = positions.getX(vertex);
+    corners[3 * i + 1] = positions.getY(vertex);
+    corners[3 * i + 2] = positions.getZ(vertex);
   }
-  let levels = 0;
-  while (
-    longest > edgeMm &&
-    (count / 3) * 4 ** (levels + 1) <= triangleBudget
-  ) {
-    longest /= 2;
-    levels++;
+  // A mesh split to an edge length ends up with triangles of about a third
+  // of its square. Start from the shortest edge the budget has room for, and
+  // allow longer ones until it all fits.
+  const room = triangleBudget - count / 3;
+  let limit =
+    room > 0
+      ? Math.max(edgeMm, Math.sqrt((3 * surfaceArea(corners)) / triangleBudget))
+      : Infinity;
+  let vertices = splitEdges(corners, limit, triangleBudget);
+  for (let step = 1.15; !vertices; step *= 1.15) {
+    limit *= step;
+    vertices = splitEdges(corners, limit, triangleBudget);
   }
-  const vertices = new Float32Array(count * 4 ** levels * 3);
-  let offset = 0;
-  function split(a: number[], b: number[], c: number[], remaining: number) {
-    if (!remaining) {
-      vertices.set(a, offset);
-      vertices.set(b, offset + 3);
-      vertices.set(c, offset + 6);
-      offset += 9;
-      return;
-    }
-    const ab = midpoint(a, b),
-      bc = midpoint(b, c),
-      ca = midpoint(c, a);
-    split(a, ab, ca, remaining - 1);
-    split(ab, b, bc, remaining - 1);
-    split(ca, bc, c, remaining - 1);
-    split(ab, bc, ca, remaining - 1);
-  }
-  for (let i = 0; i < count; i += 3)
-    split(point(i), point(i + 1), point(i + 2), levels);
   const surface = new BufferGeometry();
   surface.setAttribute("position", new Float32BufferAttribute(vertices, 3));
   surface.computeBoundingBox();
   return surface;
 }
 
-const edge = (a: number[], b: number[]) =>
-  Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
-const midpoint = (a: number[], b: number[]) => a.map((v, i) => (v + b[i]) / 2);
+function surfaceArea(corners: Float64Array) {
+  let area = 0;
+  for (let i = 0; i < corners.length; i += 9) {
+    const [ax, ay, az] = [corners[i], corners[i + 1], corners[i + 2]];
+    const ux = corners[i + 3] - ax,
+      uy = corners[i + 4] - ay,
+      uz = corners[i + 5] - az;
+    const vx = corners[i + 6] - ax,
+      vy = corners[i + 7] - ay,
+      vz = corners[i + 8] - az;
+    area +=
+      Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2;
+  }
+  return area;
+}
+
+type Corner = [number, number, number];
+
+// The triangles with no edge over the limit, or null once there are more of
+// them than the budget. An infinite limit splits nothing.
+function splitEdges(corners: Float64Array, limit: number, budget: number) {
+  if (limit === Infinity) return Float32Array.from(corners);
+  const longest = limit * limit;
+  const vertices = new Float32Array(budget * 9);
+  let end = 0;
+  const long = (a: Corner, b: Corner) =>
+    (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2 > longest;
+  function split(a: Corner, b: Corner, c: Corner): boolean {
+    const [ab, bc, ca] = [long(a, b), long(b, c), long(c, a)];
+    const marked = Number(ab) + Number(bc) + Number(ca);
+    if (!marked) {
+      if (end === vertices.length) return false;
+      vertices.set(a, end);
+      vertices.set(b, end + 3);
+      vertices.set(c, end + 6);
+      end += 9;
+      return true;
+    }
+    if (marked === 3) {
+      const [p, q, r] = [midpoint(a, b), midpoint(b, c), midpoint(c, a)];
+      return (
+        split(a, p, r) && split(p, b, q) && split(r, q, c) && split(p, q, r)
+      );
+    }
+    // Turned so the long edge, or the short one of three, is a to b.
+    if (marked === 1) {
+      if (bc) return split(b, c, a);
+      if (ca) return split(c, a, b);
+      const p = midpoint(a, b);
+      return split(a, p, c) && split(p, b, c);
+    }
+    if (!bc) return split(b, c, a);
+    if (!ca) return split(c, a, b);
+    const [q, r] = [midpoint(b, c), midpoint(c, a)];
+    return split(a, b, q) && split(a, q, r) && split(r, q, c);
+  }
+  for (let i = 0; i < corners.length; i += 9) {
+    const corner = (at: number): Corner => [
+      corners[i + at],
+      corners[i + at + 1],
+      corners[i + at + 2],
+    ];
+    if (!split(corner(0), corner(3), corner(6))) return null;
+  }
+  return vertices.slice(0, end);
+}
+
+const midpoint = (a: Corner, b: Corner): Corner => [
+  (a[0] + b[0]) / 2,
+  (a[1] + b[1]) / 2,
+  (a[2] + b[2]) / 2,
+];
 
 // Input is in millimetres, with the back at the lowest Z. Image rows run
 // down, so +Y on the hold reads up the PNG. Planar projection

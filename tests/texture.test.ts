@@ -183,7 +183,7 @@ test("displacement preserves the back and keeps shared edges together", () => {
       3,
     ),
   );
-  const surface = refineSurface(source, 4);
+  const surface = refineSurface(source, 3.9);
   const tile = { size: 2, pixels: new Uint8Array([255, 255, 255, 255]) };
   const result = displaceSurface(surface, tile, {
     depthMm: 0.5,
@@ -254,4 +254,92 @@ test("a file's name says what was done to the hold", () => {
     plainStlFilename({ hold, mirrored: true, drilled: true }),
     "jug-mirrored-drilled.stl",
   );
+});
+
+test("fine drilled detail does not cost a flat face its texture", () => {
+  // A 160 x 80 mm face, half of it one triangle and the other half a fan of
+  // 100 slivers from one corner, as cutting a round hole leaves them.
+  const corners = [0, 0, 0, 160, 0, 0, 160, 80, 0];
+  for (let i = 0; i < 100; i++) {
+    const [y, z] = [0.8 * i, 0.8 * (i + 1)];
+    corners.push(0, 80, 0, 2 * y, y, 0, 2 * z, z, 0);
+  }
+  const source = new BufferGeometry();
+  source.setAttribute("position", new Float32BufferAttribute(corners, 3));
+  const budget = 120_000;
+  const surface = refineSurface(source, 1.6, budget).getAttribute("position");
+  assert.ok(surface.count / 3 <= budget);
+  // Every triangle is small and still faces its way, and together they cover
+  // what they did.
+  let area = 0;
+  for (let i = 0; i < surface.count; i += 3) {
+    const [a, b, c] = [i, i + 1, i + 2].map((v) => [
+      surface.getX(v),
+      surface.getY(v),
+    ]);
+    for (const [p, q] of [
+      [a, b],
+      [b, c],
+      [c, a],
+    ])
+      assert.ok(Math.hypot(p[0] - q[0], p[1] - q[1]) < 2.5);
+    area +=
+      Math.abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) /
+      2;
+  }
+  assert.ok(Math.abs(area - 160 * 80) < 1);
+});
+
+test("a refined solid has no cracks, however unevenly it was meshed", () => {
+  // A long box with one corner nicked by a tiny triangle fan.
+  const v = [
+    [0, 0, 0],
+    [97, 0, 0],
+    [97, 13, 0],
+    [0, 13, 0],
+    [0, 0, 7],
+    [97, 0, 7],
+    [97, 13, 7],
+    [0, 13, 7],
+    [0.3, 0.2, 7.1],
+  ];
+  const faces = [
+    [0, 2, 1],
+    [0, 3, 2],
+    [4, 5, 8],
+    [5, 6, 8],
+    [6, 7, 8],
+    [7, 4, 8],
+    [0, 1, 5],
+    [0, 5, 4],
+    [1, 2, 6],
+    [1, 6, 5],
+    [2, 3, 7],
+    [2, 7, 6],
+    [3, 0, 4],
+    [3, 4, 7],
+  ];
+  const source = new BufferGeometry();
+  source.setAttribute(
+    "position",
+    new Float32BufferAttribute(
+      faces.flat().flatMap((i) => v[i]),
+      3,
+    ),
+  );
+  for (const budget of [500, 20_000]) {
+    const points = refineSurface(source, 0.9, budget).getAttribute("position");
+    assert.ok(points.count / 3 <= budget && points.count / 3 > budget / 4);
+    const edges = new Map<string, number>();
+    const key = (i: number) =>
+      `${points.getX(i)},${points.getY(i)},${points.getZ(i)}`;
+    for (let i = 0; i < points.count; i += 3)
+      for (let j = 0; j < 3; j++) {
+        const [a, b] = [key(i + j), key(i + ((j + 1) % 3))];
+        const way = a < b ? 1 : -1;
+        const edge = a < b ? `${a}|${b}` : `${b}|${a}`;
+        edges.set(edge, (edges.get(edge) ?? 0) + way);
+      }
+    assert.ok([...edges.values()].every((sum) => sum === 0));
+  }
 });

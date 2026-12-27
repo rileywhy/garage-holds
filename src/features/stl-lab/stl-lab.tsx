@@ -359,7 +359,9 @@ export function StlLab({
   // Placing by hand starts from the holes on screen, or from one screw where
   // the hold has the most room.
   function changeHoleMode(next: HoleMode) {
-    if (next === "hand") {
+    if (next === holeMode) return;
+    // Coming back from None, the holes placed before are still theirs.
+    if (next === "hand" && (holeMode === "auto" || !placed)) {
       const mesh = weldedMesh(base);
       setPlaced(
         last?.holes ||
@@ -440,6 +442,7 @@ export function StlLab({
       mask: next,
       lastUpdate: performance.now(),
     };
+    setUntextured(false);
     setUndo(mask);
     dab(next, hit, hit);
     setMask({ ...next, pixels: next.pixels.slice() });
@@ -622,7 +625,7 @@ export function StlLab({
               <HolesPanel
                 mode={holeMode}
                 counts={counts}
-                drilled={last?.holes ?? ""}
+                drilled={drill.current?.holes ?? ""}
                 placed={cross(placed)}
                 sizes={sizes}
                 own={own.length}
