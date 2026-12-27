@@ -60,6 +60,17 @@ function browserTest(
     try {
       await body(page);
       assert.deepEqual(errors, [], "Browser errors");
+    } catch (error) {
+      // What the page was saying when it went wrong.
+      console.log(
+        name,
+        errors,
+        await page
+          .locator('[role="status"], [role="alert"]')
+          .allInnerTexts()
+          .catch(() => []),
+      );
+      throw error;
     } finally {
       await page.close();
     }
@@ -840,7 +851,9 @@ browserTest(
             await ready(page, "1 bolt and 1 screw");
             if (folder)
               await page.screenshot({
-                path: join(folder, `${name}-${colorScheme}-Automatic.png`),
+                path: join(folder, `${name}-${colorScheme}-Automatic.jpg`),
+                type: "jpeg",
+                quality: 55,
                 fullPage: true,
               });
             await page.getByRole("button", { name: "By hand" }).click();
@@ -853,7 +866,9 @@ browserTest(
           assert.ok(wide <= 0, `${tab} is ${wide} px too wide on a ${name}`);
           if (folder)
             await page.screenshot({
-              path: join(folder, `${name}-${colorScheme}-${tab}.png`),
+              path: join(folder, `${name}-${colorScheme}-${tab}.jpg`),
+              type: "jpeg",
+              quality: 55,
               fullPage: true,
             });
         }

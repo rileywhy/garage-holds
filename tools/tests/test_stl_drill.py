@@ -166,7 +166,7 @@ class AngledTests(unittest.TestCase):
                 )
                 axis = hole_axis(hole)
                 solid = _solid(mesh)
-                for z in (0.5, 6, 15, 29):
+                for z in (0.01, 0.5, 6, 15, 29):
                     x, y, _ = (2, -3, 0) + axis * (z / axis[2])
                     section = solid.slice(z).to_polygons()
                     self.assertFalse(_inside((x, y), section), z)
@@ -174,6 +174,14 @@ class AngledTests(unittest.TestCase):
                     wide = hole.shank if z / axis[2] < 10 else hole.head
                     if 10 < z / axis[2] < 13:
                         continue
+                    if z < 1:
+                        # Clear from edge to edge where it meets the wall:
+                        # an oval, longer along the lean.
+                        way = axis[:2] / np.hypot(*axis[:2])
+                        long = hole.shank / 2 / axis[2]
+                        for end in (-1, 1):
+                            rim = (x, y) + end * way * (long - 0.2)
+                            self.assertFalse(_inside(tuple(rim), section), z)
                     # Across the lean, the opening is as wide as the drill.
                     level = np.array([-axis[1], axis[0]]) / np.hypot(*axis[:2])
                     for side in (-1, 1):

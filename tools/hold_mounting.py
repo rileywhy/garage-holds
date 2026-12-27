@@ -533,9 +533,13 @@ def _angled_cutter(solid, hole: Hole, segments: int):
     lo, hi = np.array(solid.bounding_box()).reshape(2, 3)
     reach = float(np.linalg.norm(hi - lo)) + hole.seat + 2
     cone = (hole.head - hole.shank) / 2
+    # Its lower end is square to the screw, so it starts far enough back for
+    # all of that end to be behind the wall, or a sliver of the hold would be
+    # left across the hole.
+    behind = 1 + hole.shank / 2 * float(np.tan(np.radians(hole.angle)))
     cutter = manifold.Manifold.cylinder(
-        hole.seat + 1, hole.shank / 2, circular_segments=segments
-    ).translate((0, 0, -1))
+        hole.seat + behind, hole.shank / 2, circular_segments=segments
+    ).translate((0, 0, -behind))
     cutter += manifold.Manifold.cylinder(
         cone, hole.shank / 2, hole.head / 2, segments
     ).translate((0, 0, hole.seat))

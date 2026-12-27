@@ -123,9 +123,7 @@ test("the hole editor gets rows of three", () => {
 });
 
 test("the sample hold is one closed shape, so it can be drilled", () => {
-  const { indices } = weld(
-    exampleHold().toNonIndexed().getAttribute("position").array,
-  );
+  const { indices } = weld(exampleHold().getAttribute("position").array);
   const edges = new Map<string, number>();
   for (let i = 0; i < indices.length; i += 3)
     for (let j = 0; j < 3; j++) {
@@ -134,6 +132,11 @@ test("the sample hold is one closed shape, so it can be drilled", () => {
       edges.set(key, (edges.get(key) ?? 0) + way);
     }
   assert.ok(edges.size > 1000);
+  // Three sides to every triangle, none of them pinched to nothing.
+  assert.equal(
+    indices.length * 3,
+    exampleHold().getAttribute("position").array.length,
+  );
   assert.ok([...edges.values()].every((sum) => sum === 0));
 });
 

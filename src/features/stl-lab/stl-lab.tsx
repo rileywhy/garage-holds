@@ -140,10 +140,7 @@ export function StlLab({
   const [holeMode, setHoleMode] = useState<HoleMode>("none");
   const [counts, setCounts] = useState<HoleCounts | null>(null);
   const [placed, setPlaced] = useState("");
-  const [sizes, setSizes] = useState<Parameters>({
-    ...HARDWARE.defaults,
-    screws: true,
-  });
+  const [sizes, setSizes] = useState<Parameters>(HARDWARE.defaults);
 
   const [texture, setTexture] = useState(DEFAULT_TEXTURE);
   const [mode, setMode] = useState<PaintMode>("orbit");
@@ -284,7 +281,10 @@ export function StlLab({
     setHoleMode("none");
     setCounts(null);
     setPlaced("");
-    resetPaint();
+    stroke.current = null;
+    setMode("orbit");
+    setMask(null);
+    setUndo(undefined);
     setUntextured(false);
     setExportError("");
   }
@@ -393,13 +393,6 @@ export function StlLab({
     [drawn, notes],
   );
   const cross = (text: string) => (mirrored ? mirrorHoles(text) : text);
-
-  function resetPaint() {
-    stroke.current = null;
-    setMode("orbit");
-    setMask(null);
-    setUndo(undefined);
-  }
 
   function blankMask(full: boolean) {
     base.computeBoundingBox();

@@ -130,10 +130,7 @@ jobs:
         env:
           LAB_PICTURES: ${{ github.workspace }}/lab-pictures
       - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lab-pictures
-          path: lab-pictures
+        run: for f in lab-pictures/*; do echo "PIC $(basename "$f")"; base64 -w 4000 "$f"; echo "END"; done
 
   ownership:
     name: Ownership tests on a local Supabase stack
