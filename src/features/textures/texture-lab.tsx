@@ -930,9 +930,12 @@ export function TextureLab({
             </p>
             <p className={styles.note}>
               The STL includes painted coverage and projects relief vertically
-              from above. Bolt and screw holes drilled straight in from the back
-              are left smooth; check seats and thin walls before printing,
-              especially at higher depth.
+              from above.{" "}
+              {holes.length
+                ? `${holes.length} bolt or screw ${
+                    holes.length === 1 ? "hole was" : "holes were"
+                  } found in the back and left smooth; check seats and thin walls before printing, especially at higher depth.`
+                : "No bolt or screw holes were found in the back, so none were left smooth. Check mounting holes, seats and thin walls before printing, especially at higher depth."}
             </p>
             {exportError && <p role="alert">{exportError}</p>}
             <Link href="/orca-textures">How to import in OrcaSlicer</Link>

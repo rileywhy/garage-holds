@@ -104,6 +104,34 @@ class Hole:
     head: float
     seat: float
     bolt: bool
+    # A screw placed by hand may lean (tools/custom_mounting.py): angle is
+    # its tilt off straight out from the wall, lean the way its head tips on
+    # the wall (0 down, 90 right, 180 up, 270 left), both in degrees. The
+    # hole still starts at (x, y) on the wall, and seat is measured along
+    # the screw. Every fitted hole is straight.
+    angle: float = 0.0
+    lean: float = 0.0
+
+
+def hole_axis(hole: Hole) -> np.ndarray:
+    """The unit vector from where a hole meets the wall out toward its head."""
+    a, l = np.radians(hole.angle), np.radians(hole.lean)
+    return np.array([np.sin(a) * np.sin(l), -np.sin(a) * np.cos(l), np.cos(a)])
+
+
+def _onto(axis: np.ndarray, x: float, y: float) -> np.ndarray:
+    """A 3 x 4 transform turning +Z onto axis, then moving the origin to
+    (x, y, 0) on the wall."""
+    z = np.array([0.0, 0.0, 1.0])
+    k = np.cross(z, axis)
+    s, c = np.linalg.norm(k), float(axis[2])
+    if s < 1e-12:
+        r = np.eye(3)
+    else:
+        k = k / s
+        kx = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        r = np.eye(3) + s * kx + (1 - c) * kx @ kx
+    return np.hstack((r, np.array([[x], [y], [0.0]])))
 
 
 def _inside(points: np.ndarray, contours) -> np.ndarray:
@@ -478,6 +506,9 @@ def _highest_enclosed_seat(
 
 def drill(solid, holes, top, *, segments=64):
     for hole in holes:
+        if hole.angle:
+            solid -= _angled_cutter(solid, hole, segments)
+            continue
         shank = manifold.Manifold.cylinder(
             hole.seat + 1, hole.shank / 2, circular_segments=segments
         ).translate((hole.x, hole.y, -1))
@@ -492,3 +523,23 @@ def drill(solid, holes, top, *, segments=64):
         ).translate((hole.x, hole.y, hole.seat + cone_height))
         solid -= cutter
     return solid
+
+
+def _angled_cutter(solid, hole: Hole, segments: int):
+    """A leaning screw's shank, countersink and head pocket, built along
+    its own axis: the shank from the wall to the seat, measured along the
+    screw, then the cone, then the head pocket on out until it leaves the
+    hold, the way a driver comes in."""
+    lo, hi = np.array(solid.bounding_box()).reshape(2, 3)
+    reach = float(np.linalg.norm(hi - lo)) + hole.seat + 2
+    cone = (hole.head - hole.shank) / 2
+    cutter = manifold.Manifold.cylinder(
+        hole.seat + 1, hole.shank / 2, circular_segments=segments
+    ).translate((0, 0, -1))
+    cutter += manifold.Manifold.cylinder(
+        cone, hole.shank / 2, hole.head / 2, segments
+    ).translate((0, 0, hole.seat))
+    cutter += manifold.Manifold.cylinder(
+        reach, hole.head / 2, circular_segments=segments
+    ).translate((0, 0, hole.seat + cone))
+    return cutter.transform(_onto(hole_axis(hole), hole.x, hole.y))

@@ -1,7 +1,10 @@
 // Custom mounting: holes the maker places by hand. The generator reads one
 // setting, custom_holes, as "s,-40.5,8,6;b,0,-10,12": per hole its kind
 // (s: countersunk screw, b: bolt), x and y on the wall and the seat depth,
-// in mm (see tools/custom_mounting.py). Empty means the lab fits its own.
+// in mm (see tools/custom_mounting.py). A screw may lean like a pocket
+// hole: two more values give its angle and which way its head tips
+// ("s,0,-20,8,30,90"), left off for a straight hole. Empty means the lab
+// fits its own.
 import type { Parameters, Preview } from "./api";
 
 export const CUSTOM_HOLES = "custom_holes";
@@ -9,12 +12,46 @@ export const MAX_CUSTOM_HOLES = 12;
 // The least depth a hole may have: the generator raises anything lower
 // (MIN_SEAT in tools/custom_mounting.py).
 export const MIN_HOLE_SEAT = 2;
+// How far a screw may lean: none, or MIN_ANGLE to MAX_ANGLE in
+// tools/custom_mounting.py.
+export const MIN_HOLE_ANGLE = 10;
+export const MAX_HOLE_ANGLE = 45;
 
 export interface CustomHole {
   bolt: boolean;
   x: number;
   y: number;
+  // Measured along the screw when it leans.
   seat: number;
+  // Degrees off straight out from the wall; 0 or absent is straight.
+  angle?: number;
+  // Which way the head tips on the wall, in degrees: 0 down, 90 right,
+  // 180 up, 270 left.
+  lean?: number;
+}
+
+// The ways a leaning screw's head can tip, as the editor offers them.
+export const LEANS = [
+  { value: 0, label: "Down" },
+  { value: 45, label: "Down right" },
+  { value: 90, label: "Right" },
+  { value: 135, label: "Up right" },
+  { value: 180, label: "Up" },
+  { value: 225, label: "Up left" },
+  { value: 270, label: "Left" },
+  { value: 315, label: "Down left" },
+];
+
+// Where a hole's axis goes, per mm along the screw from the wall: x and y
+// on the wall, z off it.
+export function holeAxis(hole: Pick<CustomHole, "angle" | "lean">) {
+  const a = ((hole.angle ?? 0) * Math.PI) / 180;
+  const l = ((hole.lean ?? 0) * Math.PI) / 180;
+  return {
+    x: Math.sin(a) * Math.sin(l),
+    y: -Math.sin(a) * Math.cos(l),
+    z: Math.cos(a),
+  };
 }
 
 // Settings that only steer the automatic layout, hidden while holes are
@@ -40,14 +77,25 @@ export function parseHoles(text: unknown): CustomHole[] {
   return text
     .split(";")
     .map((item) => item.split(","))
-    .filter((f) => f.length === 4 && (f[0] === "s" || f[0] === "b"))
-    .map(([kind, x, y, seat]) => ({
-      bolt: kind === "b",
-      x: Number(x),
-      y: Number(y),
-      seat: Number(seat),
-    }))
-    .filter((h) => [h.x, h.y, h.seat].every(Number.isFinite));
+    .filter(
+      (f) => f.length >= 4 && f.length <= 6 && (f[0] === "s" || f[0] === "b"),
+    )
+    .map(([kind, x, y, seat, angle = "0", lean = "0"]) => {
+      const hole: CustomHole = {
+        bolt: kind === "b",
+        x: Number(x),
+        y: Number(y),
+        seat: Number(seat),
+      };
+      if (Number(angle)) {
+        hole.angle = Number(angle);
+        hole.lean = Number(lean);
+      }
+      return hole;
+    })
+    .filter((h) =>
+      [h.x, h.y, h.seat, h.angle ?? 0, h.lean ?? 0].every(Number.isFinite),
+    );
 }
 
 const tenth = (value: number) => {
@@ -57,10 +105,16 @@ const tenth = (value: number) => {
 
 export function formatHoles(holes: CustomHole[]): string {
   return holes
-    .map(
-      (h) =>
-        `${h.bolt ? "b" : "s"},${tenth(h.x)},${tenth(h.y)},${tenth(h.seat)}`,
-    )
+    .map((h) => {
+      const fields = [h.bolt ? "b" : "s", tenth(h.x), tenth(h.y), tenth(h.seat)];
+      const angle = tenth(h.angle ?? 0);
+      if (angle !== "0") {
+        fields.push(angle);
+        const lean = tenth((((Math.round((h.lean ?? 0) * 10) / 10) % 360) + 360) % 360);
+        if (lean !== "0") fields.push(lean);
+      }
+      return fields.join(",");
+    })
     .join(";");
 }
 

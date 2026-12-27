@@ -111,7 +111,7 @@ export function displaceSurface(
     const coverage =
       (settings.mask ? sampleCoverage(settings.mask, x, y) : 1) *
       (settings.holes?.length
-        ? holeClearance(settings.holes, x, y, holeFade)
+        ? holeClearance(settings.holes, x, y, holeFade, z - back)
         : 1);
     if (!coverage) continue;
     const height =

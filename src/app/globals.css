@@ -2982,7 +2982,8 @@ svg {
   padding: 0;
   list-style: none;
 }
-/* Two lines a hole: its number, kind and remove; then x, y and depth. */
+/* Two lines a hole: its number, kind and remove; then x, y and depth; and
+   for a screw a third, its angle and, when it leans, which way. */
 .lab-mount-list li {
   display: grid;
   grid-template-columns: 18px repeat(3, minmax(0, 1fr)) 28px;
@@ -3000,6 +3001,12 @@ svg {
 }
 .lab-mount-list .lab-mount-field:first-of-type {
   grid-column: 2;
+}
+.lab-mount-list .lab-mount-angle {
+  grid-column: 2;
+}
+.lab-mount-list .lab-mount-lean {
+  grid-column: 3 / 5;
 }
 .lab-mount-number {
   align-self: center;

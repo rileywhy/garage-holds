@@ -4,10 +4,14 @@ import { Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Parameters, Preview } from "./api";
 import {
+  LEANS,
   MAX_CUSTOM_HOLES,
+  MAX_HOLE_ANGLE,
+  MIN_HOLE_ANGLE,
   MIN_HOLE_SEAT,
   footprintBox,
   formatHoles,
+  holeAxis,
   holeDiameters,
   onBack,
   openings,
@@ -114,8 +118,42 @@ export function CustomMountingEditor({
       const { shank, head } = holeDiameters(parameters, hole);
       g.lineWidth = (index === selected ? 2 : 1.2) / scale;
       g.strokeStyle = recess;
+      // A leaning screw's head recess sits off to the side it tips toward,
+      // seat mm along the screw; an arrow from where it meets the wall
+      // points the way its pocket runs out of the hold.
+      const axis = holeAxis(hole);
+      const headX = hole.x + axis.x * hole.seat;
+      const headY = hole.y + axis.y * hole.seat;
+      if (hole.angle) {
+        const run = Math.hypot(axis.x, axis.y) || 1;
+        const reach = Math.hypot(frame.width, frame.height);
+        g.save();
+        g.setLineDash([3 / scale, 3 / scale]);
+        g.beginPath();
+        g.moveTo(headX, headY);
+        g.lineTo(
+          headX + (axis.x / run) * reach,
+          headY + (axis.y / run) * reach,
+        );
+        g.stroke();
+        g.restore();
+        const tipX = headX + (axis.x / run) * (head / 2 + 4);
+        const tipY = headY + (axis.y / run) * (head / 2 + 4);
+        const back = Math.atan2(axis.y, axis.x) + Math.PI;
+        g.beginPath();
+        g.moveTo(hole.x, hole.y);
+        g.lineTo(tipX, tipY);
+        for (const side of [-0.5, 0.5]) {
+          g.moveTo(tipX, tipY);
+          g.lineTo(
+            tipX + 3 * Math.cos(back + side),
+            tipY + 3 * Math.sin(back + side),
+          );
+        }
+        g.stroke();
+      }
       g.beginPath();
-      g.arc(hole.x, hole.y, head / 2, 0, Math.PI * 2);
+      g.arc(headX, headY, head / 2, 0, Math.PI * 2);
       g.stroke();
       g.fillStyle = recess;
       g.beginPath();
@@ -160,7 +198,19 @@ export function CustomMountingEditor({
   }
 
   function update(index: number, change: Partial<CustomHole>) {
-    commit(holes.map((h, i) => (i === index ? { ...h, ...change } : h)));
+    commit(
+      holes.map((h, i) => {
+        if (i !== index) return h;
+        const next = { ...h, ...change };
+        // A bolt goes straight into its T-nut, and a straight hole has no
+        // lean to keep.
+        if (next.bolt || !next.angle) {
+          delete next.angle;
+          delete next.lean;
+        }
+        return next;
+      }),
+    );
   }
 
   if (!frame) return null;
@@ -219,7 +269,10 @@ export function CustomMountingEditor({
         Seen from the front. Click the hold to add a screw (up to{" "}
         {MAX_CUSTOM_HOLES}), drag a hole to move it. Depth is how far off the
         wall the recess starts: more plastic under the head, a shorter screw
-        into the wall.
+        into the wall. Give a screw an angle to drive it in like a pocket
+        hole: its head tips the way it leans, the dashed line shows where its
+        pocket runs out of the hold, and depth is then measured along the
+        screw.
       </p>
       <ol className="lab-mount-list">
         {holes.map((hole, index) => (
@@ -257,6 +310,45 @@ export function CustomMountingEditor({
               max={Math.min(MAX_SEAT, Math.ceil(frame.maxZ))}
               onCommit={(value) => update(index, { seat: value })}
             />
+            {!hole.bolt && (
+              <NumberField
+                className="lab-mount-angle"
+                label="Angle"
+                unit="°"
+                hole={index}
+                value={hole.angle ?? 0}
+                min={0}
+                max={MAX_HOLE_ANGLE}
+                onCommit={(angle) =>
+                  update(index, {
+                    // 0 is straight; any lean is at least the least.
+                    angle: angle > 0 ? Math.max(MIN_HOLE_ANGLE, angle) : 0,
+                    lean: hole.lean ?? 0,
+                  })
+                }
+              />
+            )}
+            {!hole.bolt && Boolean(hole.angle) && (
+              <label className="lab-mount-field lab-mount-lean">
+                <span>Lean</span>
+                <select
+                  aria-label={`Hole ${index + 1} lean`}
+                  value={LEANS.some((l) => l.value === hole.lean) ? hole.lean : ""}
+                  onChange={(e) =>
+                    update(index, { lean: Number(e.target.value) })
+                  }
+                >
+                  {!LEANS.some((l) => l.value === hole.lean) && (
+                    <option value="">{hole.lean}°</option>
+                  )}
+                  {LEANS.map((l) => (
+                    <option key={l.value} value={l.value}>
+                      {l.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
             <button
               type="button"
               className="lab-mount-remove"
@@ -311,14 +403,18 @@ function drawBody(
 // A number that only changes the design on Enter or leaving the field, so
 // typing "-12" does not build "-" and "-1" on the way.
 function NumberField({
+  className,
   label,
+  unit = "mm",
   hole,
   value,
   min,
   max,
   onCommit,
 }: {
+  className?: string;
   label: string;
+  unit?: string;
   hole: number;
   value: number;
   min?: number;
@@ -337,7 +433,9 @@ function NumberField({
     if (next !== value) onCommit(next);
   }
   return (
-    <label className="lab-mount-field">
+    <label
+      className={className ? `lab-mount-field ${className}` : "lab-mount-field"}
+    >
       <span>{label}</span>
       <input
         type="number"
@@ -345,7 +443,7 @@ function NumberField({
         step={0.5}
         min={min}
         max={max}
-        aria-label={`Hole ${hole + 1} ${label.toLowerCase()} (mm)`}
+        aria-label={`Hole ${hole + 1} ${label.toLowerCase()} (${unit === "°" ? "degrees" : unit})`}
         value={shown}
         onFocus={() => {
           setText(String(value));

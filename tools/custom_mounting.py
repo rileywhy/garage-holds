@@ -13,6 +13,18 @@ the seat, all in mm. x and y are in the preview's own frame (the frame the
 automatic holes are reported in), and the seat is how far off the wall the
 recess starts, as the Seat depth slider measures it.
 
+A screw may lean, like a pocket hole: two more numbers give its angle off
+straight out from the wall (MIN_ANGLE to MAX_ANGLE degrees) and which way its head
+tips on the wall (degrees: 0 down, the default, 90 right, 180 up, 270
+left). It still starts at x, y on the wall, its seat is measured along the
+screw, and its head pocket runs on along the screw until it leaves the
+hold. A straight hole keeps its four values, so older links read the same:
+
+    s,0,-20,8,30      (leans 30 degrees, head down)
+    s,12,0,8,20,90    (leans 20 degrees, head to the right)
+
+A bolt always goes straight into its T-nut.
+
 A hole only has to come out through the flat back. Anything else is the
 maker's call, so a recess that breaks out of the side, one set deeper than
 the hold is thick there, or one that crowds another hole is built and
@@ -29,13 +41,25 @@ import manifold3d as manifold
 import numpy as np
 import trimesh
 
-from tools.hold_mounting import MANUAL_MIN_SEAT, Hole, closed_mesh, drill
+from tools.hold_mounting import (
+    MANUAL_MIN_SEAT,
+    Hole,
+    _onto,
+    closed_mesh,
+    drill,
+    hole_axis,
+)
 
 KEY = "custom_holes"
 MAX_HOLES = 12
 REACH = 400.0  # mm either way of the hold's origin
 MAX_SEAT = 150.0
 MIN_SEAT = MANUAL_MIN_SEAT
+# A leaning screw leans at least MIN_ANGLE: less gains nothing over a
+# straight one, and the Texture Lab finds a lean by how oval its opening
+# is, which is too slight to read below that.
+MIN_ANGLE = 10.0
+MAX_ANGLE = 45.0
 # The tiny inset that keeps a check off the exact edge of a slice.
 BACK = 0.5
 
@@ -60,8 +84,8 @@ def split(values):
     return rest, format_holes(parse(values.get(KEY, "")))
 
 
-def parse(text) -> list[tuple[bool, float, float, float]]:
-    """(bolt, x, y, seat) per hole, or ValueError in words."""
+def parse(text) -> list[tuple[bool, float, float, float, float, float]]:
+    """(bolt, x, y, seat, angle, lean) per hole, or ValueError in words."""
     if text is None or text == "":
         return []
     if not isinstance(text, str):
@@ -69,15 +93,16 @@ def parse(text) -> list[tuple[bool, float, float, float]]:
     holes = []
     for number, item in enumerate(filter(None, text.split(";")), 1):
         fields = item.split(",")
-        if len(fields) != 4 or fields[0] not in ("s", "b"):
+        if not 4 <= len(fields) <= 6 or fields[0] not in ("s", "b"):
             raise ValueError(
                 f"Custom hole {number} must be a kind (s or b), x, y and depth."
             )
         try:
-            x, y, seat = (float(value) for value in fields[1:])
+            x, y, seat, *tilt = (float(value) for value in fields[1:])
         except ValueError:
             raise ValueError(f"Custom hole {number} must use numbers.") from None
-        if not all(map(math.isfinite, (x, y, seat))):
+        angle, lean = (tilt + [0.0, 0.0])[:2]
+        if not all(map(math.isfinite, (x, y, seat, angle, lean))):
             raise ValueError(f"Custom hole {number} must use finite numbers.")
         if abs(x) > REACH or abs(y) > REACH:
             raise ValueError(f"Custom hole {number} is too far from the hold.")
@@ -85,7 +110,18 @@ def parse(text) -> list[tuple[bool, float, float, float]]:
             raise ValueError(
                 f"Custom hole {number}'s depth must be between 0 and {MAX_SEAT:g} mm."
             )
-        holes.append((fields[0] == "b", x, y, max(seat, MIN_SEAT)))
+        if angle and not MIN_ANGLE <= angle <= MAX_ANGLE:
+            raise ValueError(
+                f"Custom hole {number}'s angle must be 0 (straight) or"
+                f" {MIN_ANGLE:g} to {MAX_ANGLE:g} degrees."
+            )
+        bolt = fields[0] == "b"
+        if bolt and angle:
+            raise ValueError(
+                f"Custom hole {number} is a bolt, which goes in straight: set its angle to 0."
+            )
+        lean = lean % 360 if angle else 0.0
+        holes.append((bolt, x, y, max(seat, MIN_SEAT), angle, lean + 0.0))
     if len(holes) > MAX_HOLES:
         raise ValueError(f"Use at most {MAX_HOLES} custom holes.")
     return holes
@@ -96,10 +132,16 @@ def format_holes(holes) -> str:
         # To the tenth of a millimetre, and never "-0".
         return f"{round(float(value), 1) + 0.0:g}"
 
-    return ";".join(
-        f"{'b' if bolt else 's'},{number(x)},{number(y)},{number(seat)}"
-        for bolt, x, y, seat in holes
-    )
+    def text(bolt, x, y, seat, angle=0.0, lean=0.0):
+        fields = ["b" if bolt else "s", number(x), number(y), number(seat)]
+        if number(angle) != "0":
+            fields.append(number(angle))
+            lean = number(round(float(lean), 1) % 360)
+            if lean != "0":
+                fields.append(lean)
+        return ",".join(fields)
+
+    return ";".join(text(*hole) for hole in holes)
 
 
 def _solid(mesh: trimesh.Trimesh) -> manifold.Manifold:
@@ -146,6 +188,73 @@ def _fit(solid, hole: Hole):
     return None
 
 
+def _point_inside(solid, point) -> bool:
+    section = solid.slice(float(point[2]))
+    return not section.is_empty() and _inside(
+        (float(point[0]), float(point[1])), section.to_polygons()
+    )
+
+
+def _fit_angled(solid, hole: Hole):
+    """The same answers as _fit for a leaning screw, read along its axis:
+    "deep" when the point just past the countersink is not in the hold;
+    "side" when the shank or recess, 1 mm wider all round, pokes out of the
+    hold anywhere off the wall."""
+    axis = hole_axis(hole)
+    cone = (hole.head - hole.shank) / 2
+    wall = np.array([hole.x, hole.y, 0.0])
+    if not _point_inside(solid, wall + axis * (hole.seat + cone + 0.5)):
+        return "deep"
+    sleeve = manifold.Manifold.cylinder(
+        hole.seat + 1, hole.shank / 2 + 1, circular_segments=32
+    ).translate((0, 0, -1))
+    sleeve += manifold.Manifold.cylinder(
+        cone + 0.5, hole.head / 2 + 1, circular_segments=32
+    ).translate((0, 0, hole.seat))
+    sleeve = sleeve.transform(_onto(axis, hole.x, hole.y))
+    lo, hi = np.array(sleeve.bounding_box()).reshape(2, 3)
+    above = manifold.Manifold.cube(
+        (hi[0] - lo[0] + 2, hi[1] - lo[1] + 2, max(hi[2] - BACK, 0.1) + 1)
+    ).translate((lo[0] - 1, lo[1] - 1, BACK))
+    outside = (sleeve ^ above) - solid
+    return "side" if outside.volume() > 0.5 else None
+
+
+def _low_side(hole: Hole) -> float:
+    """How far off the wall the bottom of a leaning screw's recess comes,
+    on the side its head tips toward."""
+    a = math.radians(hole.angle)
+    return hole.seat * math.cos(a) - hole.head / 2 * math.sin(a)
+
+
+def _apart(a: Hole, b: Hole) -> float:
+    """The least distance between two holes' head pockets, or between where
+    they meet the wall. For two straight holes both are the distance
+    between them on the wall."""
+    on_wall = math.dist((a.x, a.y), (b.x, b.y))
+    if not (a.angle or b.angle):
+        return on_wall
+    reach = REACH * 2
+    starts = [np.array([h.x, h.y, 0.0]) + hole_axis(h) * h.seat for h in (a, b)]
+    ends = [s + hole_axis(h) * reach for s, h in zip(starts, (a, b))]
+    return min(on_wall, _segments(starts[0], ends[0], starts[1], ends[1]))
+
+
+def _segments(p1, q1, p2, q2) -> float:
+    """The least distance between segments p1-q1 and p2-q2."""
+    d1, d2, r = q1 - p1, q2 - p2, p1 - p2
+    a, e, f = d1 @ d1, d2 @ d2, d2 @ r
+    c, b = d1 @ r, d1 @ d2
+    denominator = a * e - b * b
+    s = np.clip((b * f - c * e) / denominator, 0, 1) if denominator > 1e-12 else 0.0
+    t = (b * s + f) / e
+    if t < 0:
+        t, s = 0.0, np.clip(-c / a, 0, 1)
+    elif t > 1:
+        t, s = 1.0, np.clip((b - c) / a, 0, 1)
+    return float(np.linalg.norm(p1 + d1 * s - (p2 + d2 * t)))
+
+
 def holes_for(p, spec: str) -> list[Hole]:
     return [
         Hole(
@@ -155,8 +264,10 @@ def holes_for(p, spec: str) -> list[Hole]:
             p.bolt_head_diameter if bolt else p.head_diameter,
             seat,
             bolt,
+            angle,
+            lean,
         )
-        for bolt, x, y, seat in parse(spec)
+        for bolt, x, y, seat, angle, lean in parse(spec)
     ]
 
 
@@ -174,7 +285,14 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
             raise ValueError(
                 f"Custom hole {number} misses the hold: move it onto the flat back."
             )
-        fit = _fit(solid, hole)
+        fit = _fit_angled(solid, hole) if hole.angle else _fit(solid, hole)
+        if hole.angle and _low_side(hole) < MIN_SEAT:
+            low = _low_side(hole)
+            notes.append(
+                f"hole {number}'s head recess cuts into the back on its low side; set it deeper"
+                if low <= 0
+                else f"hole {number}'s head sits only {low:.1f} mm off the wall on its low side; set it deeper"
+            )
         if fit == "deep":
             notes.append(
                 f"hole {number} is deeper than the hold is thick there, so its head has nothing to sit on"
@@ -182,8 +300,7 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
         elif fit == "side":
             notes.append(f"hole {number}'s recess breaks out of the side")
         for other_number, other in enumerate(holes[: number - 1], 1):
-            gap = math.dist((hole.x, hole.y), (other.x, other.y))
-            if gap < (hole.head + other.head) / 2:
+            if _apart(hole, other) < (hole.head + other.head) / 2:
                 notes.append(f"holes {other_number} and {number} overlap")
     top = float(mesh.bounds[1, 2])
     drilled = drill(solid, holes, top)
