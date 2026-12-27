@@ -863,10 +863,6 @@ browserTest(
             await fillHole(page, 2, "s,24,-4,8,25,90");
             await ready(page, "1 bolt and 1 screw");
           }
-          const wide = await page.evaluate(
-            () => document.documentElement.scrollWidth - innerWidth,
-          );
-          assert.ok(wide <= 0, `${tab} is ${wide} px too wide on a ${name}`);
           if (folder)
             await page.screenshot({
               path: join(folder, `${name}-${colorScheme}-${tab}.jpg`),
@@ -874,6 +870,10 @@ browserTest(
               quality: 55,
               fullPage: name === "phone",
             });
+          const wide = await page.evaluate(
+            () => document.documentElement.scrollWidth - innerWidth,
+          );
+          assert.ok(wide <= 0, `${tab} is ${wide} px too wide on a ${name}`);
         }
       }
   },

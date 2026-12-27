@@ -144,7 +144,10 @@
 }
 @media (max-width: 480px) {
   .orca {
-    grid-template-columns: 84px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .map {
+    width: 120px;
   }
   .actions .button {
     flex: 1 1 100%;
