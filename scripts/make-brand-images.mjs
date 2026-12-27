@@ -99,6 +99,14 @@ for (const { slug, name, image, socialCardText } of ALL_LABS)
     image,
   });
 
+await card({
+  file: path.join(app, "make", "screw", "opengraph-image.png"),
+  eyebrow: "Hold Labs · garageholds.com",
+  title: "Screw Lab",
+  text: "Open any hold’s STL, place its screw\nholes and download it, ready to mount.",
+  image: ALL_LABS.find(({ slug }) => slug === "foot").image,
+});
+
 async function card({ file, eyebrow, title, text, image }) {
   const artwork = await sharp(path.join(root, "public", image))
     .resize({ width: 560, withoutEnlargement: true })
