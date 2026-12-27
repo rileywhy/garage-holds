@@ -77,8 +77,10 @@ test("a link carries a dozen hand-placed holes", () => {
     Array.from({ length: 12 }, (_, i) => ({
       bolt: i % 2 === 0,
       x: -123.4 + i,
-      y: 56.7 - i,
+      y: -156.7 - i,
       seat: 12.5,
+      // As long as a hole's text gets.
+      ...(i % 2 && { angle: 32.5, lean: 292.5 }),
     })),
   );
   assert.equal(parseLinkValue(twelve, "", "custom_holes"), twelve);

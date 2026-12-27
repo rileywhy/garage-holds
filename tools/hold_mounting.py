@@ -537,13 +537,41 @@ def _angled_cutter(solid, hole: Hole, segments: int):
     # all of that end to be behind the wall, or a sliver of the hold would be
     # left across the hole.
     behind = 1 + hole.shank / 2 * float(np.tan(np.radians(hole.angle)))
-    cutter = manifold.Manifold.cylinder(
-        hole.seat + behind, hole.shank / 2, circular_segments=segments
-    ).translate((0, 0, -behind))
-    cutter += manifold.Manifold.cylinder(
-        cone, hole.shank / 2, hole.head / 2, segments
-    ).translate((0, 0, hole.seat))
-    cutter += manifold.Manifold.cylinder(
-        reach, hole.head / 2, circular_segments=segments
-    ).translate((0, 0, hole.seat + cone))
+    cutter = _turned(
+        [
+            (hole.shank / 2, -behind),
+            (hole.shank / 2, hole.seat),
+            (hole.head / 2, hole.seat + cone),
+            (hole.head / 2, hole.seat + cone + reach),
+        ],
+        segments,
+    )
     return cutter.transform(_onto(hole_axis(hole), hole.x, hole.y))
+
+
+def _turned(profile, segments: int) -> manifold.Manifold:
+    """The solid a profile of (radius, height) points, lowest first, sweeps
+    round the Z axis. One solid from the start: cylinders joined end to end
+    and then turned part by a rounding error where they met, and left slivers
+    round every seat."""
+    turns = 2 * np.pi * np.arange(segments) / segments
+    rings = [
+        np.column_stack((r * np.cos(turns), r * np.sin(turns), np.full(segments, z)))
+        for r, z in profile
+    ]
+    ends = [(0, 0, profile[0][1]), (0, 0, profile[-1][1])]
+    last = segments * (len(profile) - 1)
+    foot = segments * len(profile)
+    faces = []
+    for i in range(segments):
+        j = (i + 1) % segments
+        for ring in range(0, last, segments):
+            a, b, c, d = ring + i, ring + j, ring + segments + j, ring + segments + i
+            faces += [(a, b, c), (a, c, d)]
+        faces += [(foot, j, i), (foot + 1, last + i, last + j)]
+    return manifold.Manifold(
+        manifold.Mesh(
+            vert_properties=np.vstack((*rings, ends)).astype(np.float32),
+            tri_verts=np.array(faces, dtype=np.uint32),
+        )
+    )

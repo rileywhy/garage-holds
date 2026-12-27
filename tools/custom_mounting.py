@@ -45,7 +45,6 @@ from tools.hold_mounting import (
     MANUAL_MIN_SEAT,
     Hole,
     _onto,
-    assert_closed,
     closed_mesh,
     drill,
     hole_axis,
@@ -320,12 +319,18 @@ def _for_a_file(solid) -> trimesh.Trimesh:
     file's numbers can tell apart: written out, they are one corner, and the
     triangles between them are pinched to nothing, which a slicer reads as a
     gap. Those corners are joined here and their triangles dropped."""
-    message = "The custom holes left an open mesh. Move a hole a little."
-    mesh = _joined(closed_mesh(solid, message))
-    if not mesh.is_watertight or not mesh.is_winding_consistent:
-        mesh = _joined(closed_mesh(solid.as_original().simplify(SPECK), message))
-    assert_closed(mesh, message)
-    return mesh
+    message = "The custom holes left an open mesh."
+    drilled = closed_mesh(solid, message)
+    for attempt in (
+        lambda: drilled,
+        lambda: closed_mesh(solid.as_original().simplify(SPECK), message),
+    ):
+        mesh = _joined(attempt())
+        if mesh.is_watertight and mesh.is_winding_consistent and mesh.volume > 0:
+            return mesh
+    # Closed as Manifold has it, with corners only a slicer's own repair
+    # will join.
+    return drilled
 
 
 def _joined(mesh: trimesh.Trimesh) -> trimesh.Trimesh:

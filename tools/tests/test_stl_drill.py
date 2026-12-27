@@ -2,6 +2,7 @@
 
 import json
 import sys
+import time
 import unittest
 import zlib
 from pathlib import Path
@@ -38,10 +39,10 @@ def drill(mesh, **settings):
     return drilled, back["notes"]
 
 
-def dome(width=90, height=60, depth=35):
+def dome(width=90, height=60, depth=35, segments=96):
     """Half an ellipsoid on the wall: nowhere flat but its back."""
     solid = (
-        manifold.Manifold.sphere(1, 96)
+        manifold.Manifold.sphere(1, segments)
         .scale((width / 2, height / 2, depth))
         .trim_by_plane((0, 0, 1), 0)
         .to_mesh()
@@ -151,6 +152,21 @@ class DrillTests(unittest.TestCase):
         json.dumps(notes)
 
 
+class DenseTests(unittest.TestCase):
+    def test_a_detailed_scan_is_drilled_well_inside_the_time_it_has(self):
+        # Vercel stops the function after 30 seconds and at 4.5 MB.
+        scan = dome(170, 120, 50, segments=1000)
+        self.assertGreater(len(scan.faces), 200_000)
+        body = stl_drill.pack(scan.vertices, scan.faces, {"auto": [2, 2]})
+        self.assertLess(len(body), stl_drill.MAX_BODY)
+        started = time.monotonic()
+        drilled = stl_drill.drill(body)
+        took = time.monotonic() - started
+        print(f"{len(scan.faces)} triangles, {len(body)} bytes: {took:.1f} s")
+        self.assertLess(took, 15)
+        self.assertLess(len(drilled), stl_drill.MAX_BODY)
+
+
 class AngledTests(unittest.TestCase):
     def test_a_leaning_screw_is_open_all_along_its_own_axis(self):
         # Down, right, up, left and a corner between: a lean the wrong way
@@ -160,6 +176,9 @@ class AngledTests(unittest.TestCase):
                 text = f"s,2,-3,10,30,{lean}"
                 mesh, back = answer(block((120, 120, 30)), custom_holes=text)
                 self.assertTrue(mesh.is_watertight)
+                # As closed in a file, which joins corners a hair apart.
+                merged = trimesh.Trimesh(mesh.vertices, mesh.faces, process=True)
+                self.assertTrue(merged.is_watertight)
                 self.assertEqual(back["holes"], text if lean else "s,2,-3,10,30")
                 (hole,) = custom_mounting.holes_for(
                     stl_drill.parse_settings({"custom_holes": text})[0], text
