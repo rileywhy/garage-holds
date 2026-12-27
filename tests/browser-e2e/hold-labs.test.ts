@@ -274,9 +274,16 @@ for (const lab of GENERATOR_LABS) {
   );
 }
 
-// Settings that make a lab's hold differ from its mirror image; the rest
-// are lopsided on their defaults.
+// Settings that make a lab's hold differ from its mirror image: a shape that
+// leans, or a screw off to one side of an even one.
+const oneSide = (x: number) =>
+  `custom_holes=${encodeURIComponent(`s,${x},0,5`)}`;
 const LOPSIDED: Record<string, string> = {
+  crimp: oneSide(20),
+  sloper: oneSide(35),
+  jug: "mirror=false",
+  foot: oneSide(10),
+  pocket: oneSide(35),
   roundpinch: "offset=35&bend=14",
   crack: "character=1&seed=7",
 };
@@ -296,7 +303,7 @@ for (const lab of GENERATOR_LABS) {
         page.getByRole("button", { name: "Export STL", exact: true }),
       );
     await previewAfter(page, endpoint, () =>
-      page.goto(`${lab.href}?${LOPSIDED[lab.slug] ?? "mirror=false"}`),
+      page.goto(`${lab.href}?${LOPSIDED[lab.slug]}`),
     );
     assert.equal(await switched.isChecked(), false);
     const original = await save();
@@ -373,15 +380,16 @@ browserTest("Texture Lab: depth slider, preview and STL", async (page) => {
   // download here, and require a closed solid from the hold generators.
   await lean(file.path);
 
-  // An uploaded hold, narrowed on its right half, exported both ways.
+  // An uploaded hold, narrowed on one side each way across, since the lab
+  // turns an upload to suit its back. Exported with Mirror off and on.
   const upload = await readFile(
     new URL("../fixtures/preview-shape.stl", import.meta.url),
   );
-  for (const at of cornersOf(upload))
-    upload.writeFloatLE(
-      Math.min(upload.readFloatLE(at), upload.readFloatLE(at) / 4),
-      at,
-    );
+  for (const corner of cornersOf(upload))
+    for (const at of [corner, corner + 4]) {
+      const value = upload.readFloatLE(at);
+      upload.writeFloatLE(Math.min(value, value / 4), at);
+    }
   await page.locator('input[type="file"][accept=".stl"]').setInputFiles({
     name: "lopsided.stl",
     mimeType: "model/stl",
@@ -404,7 +412,7 @@ browserTest("Texture Lab: depth slider, preview and STL", async (page) => {
   assert.match(mirrored.name, /^lopsided-mirrored--/);
   const [was, now] = [await lean(original.path), await lean(mirrored.path)];
   assert.ok(
-    was > 2 && Math.abs(was + now) < 0.5,
+    Math.abs(was) > 2 && Math.abs(was + now) < 0.5,
     `The mirrored hold leans ${now} mm, and the original ${was} mm`,
   );
 });

@@ -120,7 +120,7 @@ before(async () => {
     ];
   server = createServer((request, response) => {
     requests.push(request.url ?? "");
-    const file = files[(request.url ?? "").replace("?expired", "")];
+    const file = files[(request.url ?? "").split("?")[0]];
     response.writeHead(file ? 200 : 404, { "Content-Type": file?.[0] ?? "" });
     response.end(file?.[1]);
   });
