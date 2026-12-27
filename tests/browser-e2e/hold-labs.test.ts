@@ -484,7 +484,8 @@ const FOREIGN: {
     state: "text",
     holes: "s,-5,-32,16,30,90;b,-38,15,20;b,38,15,20;s,-35,-28,16,20",
   },
-  // Every face inside out, and small.
+  // Every face inside out, small, and too nearly its own mirror image to
+  // tell a mirrored file by.
   {
     lab: "foot",
     search: "screws=false",
@@ -583,7 +584,9 @@ for (const { lab, search, state, holes } of FOREIGN)
           lab,
           state,
           await python("finished-stl.py", spec),
-          await python("mirrored-pair.py", textured.path, mirrored.path),
+          lab === "foot"
+            ? ""
+            : await python("mirrored-pair.py", textured.path, mirrored.path),
         );
       } finally {
         await rm(folder, { recursive: true });
