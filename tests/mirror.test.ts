@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { BufferGeometry, Float32BufferAttribute } from "three";
 import {
+  canMirror,
+  mirrorFile,
   mirrorGeometry,
   mirrorStl,
   mirroredName,
@@ -15,6 +17,7 @@ import {
   paintSegment,
   sampleCoverage,
 } from "../src/features/textures/paint-mask";
+import { threeMf, unzip, zip } from "./support/files";
 
 type Corner = [number, number, number];
 type Triangle = [Corner, Corner, Corner];
@@ -162,6 +165,87 @@ endsolid hold`,
   );
 });
 
+// The build items' placements, as rows of numbers.
+const placements = (data: ArrayBuffer) =>
+  [
+    ...unzip(data)
+      .get("3D/hold.model")!
+      .toString()
+      .matchAll(/<item\b[^>]*?transform="([^"]*)"/g),
+  ].map(([, transform]) => transform.split(" ").map(Number));
+
+test("a 3MF's placement is reflected and nothing else in it changes", async () => {
+  const placed =
+    '<item objectid="1" transform="0 1 0 -1 0 0 0 0 1 128 90 5" printable="1"/>';
+  const settings = { "Metadata/print.config": "layer_height = 0.2" };
+  for (const wide of [false, true]) {
+    const data = threeMf(placed, settings, wide);
+    const before = Buffer.from(data.slice(0));
+    const mirrored = await mirrorFile(data, "3MF");
+    // A point times the matrix, then X turned over about where it stood.
+    assert.deepEqual(placements(mirrored), [
+      [0, 1, 0, 1, 0, 0, 0, 0, 1, 128, 90, 5],
+    ]);
+    const plain = threeMf(placed, settings);
+    const was = unzip(plain);
+    const now = unzip(mirrored);
+    assert.deepEqual([...now.keys()], [...was.keys()]);
+    for (const [name, file] of now)
+      if (name === "3D/hold.model")
+        assert.equal(
+          file.toString().replace(/<item.*?>/, placed),
+          was.get(name)!.toString(),
+        );
+      else assert.deepEqual(file, was.get(name));
+    // The original is untouched, and twice is where it started.
+    assert.deepEqual(Buffer.from(data), before);
+    assert.deepEqual(
+      placements(await mirrorFile(mirrored, "3mf")),
+      placements(plain),
+    );
+  }
+});
+
+test("a 3MF's build is mirrored as one, or object by object on plates", async () => {
+  const items =
+    '<item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 40 0 0"></item>';
+  assert.deepEqual(placements(await mirrorFile(threeMf(items), "3mf")), [
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+  ]);
+  const plates = threeMf(items, { "Metadata/model_settings.config": "" });
+  assert.deepEqual(placements(await mirrorFile(plates, "3mf")), [
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, 0],
+  ]);
+});
+
+test("a 3MF that would not come out mirrored is refused", async () => {
+  const item = '<item objectid="1"/>';
+  const refused: [ArrayBuffer, RegExp][] = [
+    [threeMf(item, { "Metadata/plate_1.gcode": "G1 X10" }), /already sliced/],
+    [threeMf(""), /prints nothing/],
+    [threeMf('<item objectid="1" transform="1 0 0"/>'), /malformed/],
+    [threeMf(item, { "3D/hold.model": "<model/>" }), /prints nothing/],
+    [zip({ "readme.txt": "hi" }), /no model/],
+    [
+      new TextEncoder().encode("not a zip at all, whatever it is")
+        .buffer as ArrayBuffer,
+      /zip/,
+    ],
+    [threeMf(item).slice(60), /damaged|bounds|zip/i],
+  ];
+  for (const [data, reason] of refused)
+    await assert.rejects(mirrorFile(data, "3mf"), reason);
+});
+
+test("only files that can be mirrored are offered mirrored", () => {
+  for (const extension of ["stl", "STL", "3mf"])
+    assert.ok(canMirror(extension), extension);
+  for (const extension of ["step", "f3d", "obj", "zip", "toString"])
+    assert.ok(!canMirror(extension), extension);
+});
+
 test("a preview geometry is mirrored the same way", () => {
   const geometry = new BufferGeometry();
   geometry.setAttribute(
@@ -217,7 +301,9 @@ test("a mirrored file's name says so", () => {
     labFilename("crimp", [120, 40, 28], "stl"),
     "crimp-120x40x28mm.stl",
   );
-  assert.equal(mirroredName("Left Jug.STL"), "Left Jug-mirrored.stl");
+  assert.equal(mirroredName("Left Jug.STL"), "Left Jug-mirrored.STL");
+  assert.equal(mirroredName("jug v1.2.3mf"), "jug v1.2-mirrored.3mf");
+  assert.equal(mirroredName("jug"), "jug-mirrored");
 });
 
 test("painted coverage crosses over with the hold", () => {

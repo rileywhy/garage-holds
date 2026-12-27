@@ -2,6 +2,7 @@
 // reflection turns every triangle inside out, so each one's winding is
 // reversed to keep the outside facing out.
 import type { BufferGeometry } from "three";
+import { mirror3mf } from "./mirror-3mf";
 
 // An STL's geometry (three vertices to a triangle, no index), in place.
 export function mirrorGeometry(geometry: BufferGeometry): BufferGeometry {
@@ -86,7 +87,23 @@ function mirrorAscii(data: ArrayBuffer): ArrayBuffer {
   return new TextEncoder().encode(text).buffer as ArrayBuffer;
 }
 
+// The files that can be mirrored. A STEP or a CAD project holds curves and
+// sketches that only a CAD program can reflect.
+const MIRROR_FILE: Record<
+  string,
+  (data: ArrayBuffer) => ArrayBuffer | Promise<ArrayBuffer>
+> = { stl: mirrorStl, "3mf": mirror3mf };
+
+export function canMirror(extension: string) {
+  return Object.hasOwn(MIRROR_FILE, extension.toLowerCase());
+}
+
+// A copy of a model file left for right; the one passed in is untouched.
+export async function mirrorFile(data: ArrayBuffer, extension: string) {
+  return MIRROR_FILE[extension.toLowerCase()](data);
+}
+
 // jug.stl → jug-mirrored.stl
 export function mirroredName(name: string) {
-  return `${name.replace(/\.stl$/i, "")}-mirrored.stl`;
+  return name.replace(/(\.[^.]*)?$/, "-mirrored$1");
 }
