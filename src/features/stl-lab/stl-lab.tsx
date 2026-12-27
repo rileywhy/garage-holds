@@ -70,7 +70,7 @@ import {
   type HoleMode,
 } from "./holes";
 import { HolesPanel } from "./holes-panel";
-import { rows } from "./mesh-codec";
+import { rows, withoutPinched } from "./mesh-codec";
 import { PaintPanel, type BrushSettings, type PaintMode } from "./paint-panel";
 import {
   DEFAULT_TEXTURE,
@@ -472,7 +472,9 @@ export function StlLab({
 
   function saveStl(geometry: BufferGeometry, name: string) {
     setExportError("");
-    const data = new STLExporter().parse(new Mesh(geometry), { binary: true });
+    const data = new STLExporter().parse(new Mesh(withoutPinched(geometry)), {
+      binary: true,
+    });
     download(
       new Blob([data.buffer as ArrayBuffer], { type: "model/stl" }),
       name,
@@ -564,7 +566,7 @@ export function StlLab({
   const failed = Boolean(exportError || drill.error);
 
   return (
-    <div className="lab">
+    <div className={`lab ${styles.layout}`}>
       <aside className="lab-controls" aria-label="STL Lab controls">
         <p className={styles.name}>
           <span>{source.label}</span>
@@ -573,7 +575,11 @@ export function StlLab({
         <Toggle checked={mirrored} disabled={loading} onChange={setMirrored}>
           Mirror left to right
         </Toggle>
-        <div className="lab-tabs" role="tablist" aria-label="Steps">
+        <div
+          className={`lab-tabs ${styles.tabs}`}
+          role="tablist"
+          aria-label="Steps"
+        >
           {TABS.map((name, index) => (
             <button
               key={name}
@@ -593,7 +599,7 @@ export function StlLab({
         {TABS.map((name) => (
           <div
             key={name}
-            className="lab-panel"
+            className={`lab-panel ${styles.panel}`}
             role="tabpanel"
             id={`stl-panel-${name}`}
             aria-labelledby={`stl-tab-${name}`}
@@ -722,7 +728,7 @@ export function StlLab({
             <p role="status" aria-live="polite">
               {status}
             </p>
-            {drill.error && (
+            {drill.retry && (
               <button type="button" onClick={drill.retry}>
                 Retry
               </button>

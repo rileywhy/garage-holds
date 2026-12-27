@@ -45,6 +45,7 @@ from tools.hold_mounting import (
     MANUAL_MIN_SEAT,
     Hole,
     _onto,
+    assert_closed,
     closed_mesh,
     drill,
     hole_axis,
@@ -60,6 +61,8 @@ MIN_SEAT = MANUAL_MIN_SEAT
 # its opening is, which is too slight to read below that.
 MIN_ANGLE = 10.0
 MAX_ANGLE = 45.0
+# How far (mm) a surface may move to get rid of slivers a cut leaves.
+SPECK = 0.002
 # The tiny inset that keeps a check off the exact edge of a slice.
 BACK = 0.5
 
@@ -308,7 +311,34 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
         raise ValueError(
             "The custom holes cut the hold into pieces. Move them apart or onto thicker plastic."
         )
-    return closed_mesh(drilled, "The custom holes left an open mesh."), notes
+    return _for_a_file(drilled), notes
+
+
+def _for_a_file(solid) -> trimesh.Trimesh:
+    """The drilled solid as a mesh that is still closed once an STL has
+    rounded it. A leaning cut can leave corners closer together than the
+    file's numbers can tell apart: written out, they are one corner, and the
+    triangles between them are pinched to nothing, which a slicer reads as a
+    gap. Those corners are joined here and their triangles dropped."""
+    message = "The custom holes left an open mesh. Move a hole a little."
+    mesh = _joined(closed_mesh(solid, message))
+    if not mesh.is_watertight or not mesh.is_winding_consistent:
+        mesh = _joined(closed_mesh(solid.as_original().simplify(SPECK), message))
+    assert_closed(mesh, message)
+    return mesh
+
+
+def _joined(mesh: trimesh.Trimesh) -> trimesh.Trimesh:
+    # Adding zero makes -0 and 0 the same corner.
+    points = np.asarray(mesh.vertices, dtype=np.float32) + 0.0
+    corners, at = np.unique(points, axis=0, return_inverse=True)
+    if len(corners) == len(points):
+        return mesh
+    faces = at.reshape(-1)[mesh.faces]
+    a, b, c = faces.T
+    return trimesh.Trimesh(
+        corners, faces[(a != b) & (b != c) & (c != a)], process=False
+    )
 
 
 def _point(hole: Hole):

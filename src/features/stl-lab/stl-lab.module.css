@@ -1,3 +1,21 @@
+/* The panels run much taller than the preview: keep the cards right under
+   it instead of spreading the two rows out. */
+@media (min-width: 901px) {
+  .layout {
+    grid-template-rows: auto 1fr;
+  }
+}
+/* Four tabs share the panel's width. */
+.tabs button {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding-left: 4px;
+  padding-right: 4px;
+}
+.panel :global(.lab-hint) a {
+  color: var(--accent);
+  text-decoration: underline;
+}
 .name {
   display: flex;
   align-items: center;

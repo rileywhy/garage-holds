@@ -59,13 +59,15 @@ export function HolesPanel({
   const shown = mode === "hand" ? countHoles(placed) : fitted;
   return (
     <>
-      <p className="lab-hint">
-        {own
-          ? `This hold came with ${own} screw or bolt ${
-              own === 1 ? "hole. It stays" : "holes. They stay"
-            }, and any you add here go beside ${own === 1 ? "it" : "them"}.`
-          : "This hold has no screw or bolt holes in its back yet."}
-      </p>
+      {(own > 0 || mode === "none") && (
+        <p className="lab-hint">
+          {own
+            ? `This hold came with ${own} screw or bolt ${
+                own === 1 ? "hole. It stays" : "holes. They stay"
+              }, and any you add here go beside ${own === 1 ? "it" : "them"}.`
+            : "This hold has no screw or bolt holes yet. Have them fitted, or place them yourself."}
+        </p>
+      )}
       <Choices
         label="Screw and bolt holes"
         className={styles.segments}

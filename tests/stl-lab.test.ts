@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { BufferGeometry, Float32BufferAttribute } from "three";
 import { exampleHold } from "../src/features/textures/example-hold";
-import {
-  OTHER_SITES,
-  parseHoldLink,
-} from "../src/features/textures/hold-source";
+import { OTHER_SITES, parseHoldLink } from "../src/features/textures/hold-link";
 import {
   clearances,
   countHoles,
@@ -16,6 +14,7 @@ import {
   rows,
   unpackMesh,
   weld,
+  withoutPinched,
 } from "../src/features/stl-lab/mesh-codec";
 
 // A unit cube as an STL has it: twelve triangles, every corner repeated.
@@ -213,5 +212,23 @@ test("a link it cannot open says why", () => {
   assert.throws(
     () => parseHoldLink("/make/custom-shape?x=1", origin),
     /Custom Shape Lab links/,
+  );
+});
+
+test("triangles pinched to nothing are left out of a file", () => {
+  const geometry = (corners: number[]) =>
+    new BufferGeometry().setAttribute(
+      "position",
+      new Float32BufferAttribute(corners, 3),
+    );
+  const whole = geometry(SOUP);
+  assert.equal(withoutPinched(whole), whole);
+  const pinched = [1, 0, 0, 1, 0, 0, 1, 1, 0];
+  assert.deepEqual(
+    Array.from(
+      withoutPinched(geometry([...pinched, ...SOUP])).getAttribute("position")
+        .array,
+    ),
+    SOUP,
   );
 });

@@ -3016,6 +3016,11 @@ svg {
 .lab-mount-list .lab-mount-lean {
   grid-column: 3 / 5;
 }
+/* The two sit side by side: one height for the box and the menu. */
+.lab-mount-angle input,
+.lab-mount-lean select {
+  height: 38px;
+}
 .lab-mount-number {
   align-self: center;
   font-weight: 600;

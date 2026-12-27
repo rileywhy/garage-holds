@@ -18,7 +18,18 @@ export type HoleCounts = { bolts: number; screws: number };
 // The most the generator fits (MAX_AUTO_* in tools/stl_drill.py).
 export const MAX_AUTO = { bolts: 4, screws: 6 } as const;
 
-export const HARDWARE = hardware;
+// The labs' own sliders, less what their help says of a lab's one bolt.
+const HELP: Record<string, string> = {
+  bolt_diameter: "The default clears an M10 bolt.",
+  bolt_head_diameter: "Flat at the bottom, for the bolt's head or its washer.",
+};
+export const HARDWARE = {
+  defaults: hardware.defaults,
+  controls: hardware.controls.map((control) => ({
+    ...control,
+    help: HELP[control.key] ?? control.help,
+  })),
+};
 
 // The sizes as they will be drilled: a head's recess always clears its
 // screw's hole (parse_settings in tools/stl_drill.py).

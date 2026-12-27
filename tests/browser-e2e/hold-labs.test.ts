@@ -66,7 +66,7 @@ function browserTest(
         name,
         errors,
         await page
-          .locator('[role="status"], [role="alert"]')
+          .locator('[role="status"], [role="alert"], aside')
           .allInnerTexts()
           .catch(() => []),
       );
@@ -576,7 +576,7 @@ for (const { lab, search, state, holes } of FOREIGN)
             whole: state !== "overlapping",
             holes: answer.holes,
             own: [...built.screws, ...(built.bolts ?? [])],
-            relief: 100,
+            relief: 40,
           }),
         );
         console.log(
@@ -739,7 +739,7 @@ browserTest("STL Lab: starts from a link or a saved preset", async (page) => {
   const saved = page.getByLabel("Or pick from your saved holds");
   const option = saved.locator('optgroup[label="This browser"] option').first();
   await saved.selectOption((await option.getAttribute("value"))!);
-  const [name] = (await option.innerText()).split(" · ");
+  const name = (await option.innerText()).replace(/ · [^·]+$/, "");
   await page
     .locator("aside")
     .getByText(name, { exact: true })
@@ -762,7 +762,7 @@ browserTest("STL Lab: starts from a link or a saved preset", async (page) => {
   await link.press("Enter");
   await page.getByText("Foot Lab hold", { exact: true }).waitFor();
   await openTab(page, "Holes");
-  await page.getByText("no screw or bolt holes in its back yet").waitFor();
+  await page.getByText("has no screw or bolt holes yet").waitFor();
 });
 
 browserTest(
@@ -869,7 +869,7 @@ browserTest(
               path: join(folder, `${name}-${colorScheme}-${tab}.jpg`),
               type: "jpeg",
               quality: 55,
-              fullPage: true,
+              fullPage: name === "phone",
             });
         }
       }

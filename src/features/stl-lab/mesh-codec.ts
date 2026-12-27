@@ -1,6 +1,7 @@
 // A hold on its way to and from the drill: corners shared, then deflated,
 // because an STL repeats every corner and Vercel caps a request at 4.5 MB.
 // The layout is described in tools/screw_lab.py, the other end.
+import { BufferGeometry, Float32BufferAttribute } from "three";
 import { pipeBytes } from "@/lib/pipe-bytes";
 
 export interface PackedMesh {
@@ -125,4 +126,30 @@ export function rows(values: ArrayLike<number>): number[][] {
     values[i * 3 + 1],
     values[i * 3 + 2],
   ]);
+}
+
+// Loose triangles less any with two corners the same, which have no area
+// but read as a gap in the file. Splitting a triangle a hair wide makes
+// them. The two either side of a pinched edge go together, so a closed hold
+// stays closed.
+export function withoutPinched(geometry: BufferGeometry): BufferGeometry {
+  const points = geometry.getAttribute("position").array;
+  const same = (a: number, b: number) =>
+    points[a] === points[b] &&
+    points[a + 1] === points[b + 1] &&
+    points[a + 2] === points[b + 2];
+  const kept = new Float32Array(points.length);
+  let end = 0;
+  for (let i = 0; i < points.length; i += 9) {
+    if (same(i, i + 3) || same(i + 3, i + 6) || same(i + 6, i)) continue;
+    for (let j = 0; j < 9; j++) kept[end++] = points[i + j];
+  }
+  if (end === points.length) return geometry;
+  const clean = new BufferGeometry();
+  clean.setAttribute(
+    "position",
+    new Float32BufferAttribute(kept.subarray(0, end), 3),
+  );
+  clean.computeVertexNormals();
+  return clean;
 }

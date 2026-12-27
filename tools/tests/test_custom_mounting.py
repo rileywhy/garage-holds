@@ -1,12 +1,14 @@
 """Custom mounting: holes placed by hand, through each lab's API."""
 
 import importlib.util
+import io
 import sys
 import unittest
 from dataclasses import asdict
 from pathlib import Path
 
 import numpy as np
+import trimesh
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
@@ -190,6 +192,25 @@ class LabTests(unittest.TestCase):
             section = solid.slice(z).to_polygons()
             self.assertFalse(_inside((z * np.tan(np.radians(20)), 0), section))
         self.assertTrue(_inside((-2, 0), solid.slice(14).to_polygons()))
+
+    def test_leaning_holes_survive_being_written_to_an_stl(self):
+        # An STL rounds every corner and repeats it, so corners a hair apart
+        # become one: the file has to be as closed as the solid was.
+        module = api("sloper")
+        values, _ = cm.split(schema(module)["defaults"])
+        p = parse(module, values)
+        for text in (
+            "s,-5,-32,16,30,90;b,-38,15,20;b,38,15,20;s,-35,-28,16,20",
+            "s,10,-20,14,45,135;s,-20,10,18,10,300;s,30,5,16,33,200",
+        ):
+            with self.subTest(text=text):
+                mesh = module.cached_model(p, "preview", text).mesh
+                again = trimesh.load_mesh(
+                    io.BytesIO(mesh.export(file_type="stl")), file_type="stl"
+                )
+                self.assertTrue(again.is_watertight)
+                self.assertTrue(again.is_winding_consistent)
+                self.assertAlmostEqual(again.volume, mesh.volume, delta=1)
 
     def test_a_lean_that_brings_the_head_to_the_wall_is_noted(self):
         module = api("sloper")

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { BufferAttribute, BufferGeometry } from "three";
-import { labRequest } from "@/features/labs/lab-request";
+import { errorReason, labRequest } from "@/features/labs/lab-request";
 import {
   MAX_PACKED_BYTES,
   packMesh,
@@ -51,6 +51,9 @@ export function useDrill(base: BufferGeometry, settings: object | null) {
     base: BufferGeometry;
     asked: string;
     message: string;
+    // Asking again could go better: it was the connection or the server,
+    // not the hold or its holes.
+    passing: boolean;
   } | null>(null);
   const [attempt, setAttempt] = useState(0);
   // What the last answer was for, so going back to it asks nothing.
@@ -94,7 +97,12 @@ export function useDrill(base: BufferGeometry, settings: object | null) {
         setFailure(null);
       } catch (error) {
         if (!signal.aborted)
-          setFailure({ base, asked, message: (error as Error).message });
+          setFailure({
+            base,
+            asked,
+            message: (error as Error).message,
+            passing: errorReason(error) !== "rejected",
+          });
       }
     }
     const timer = setTimeout(() => void drill(), DEBOUNCE_MS);
@@ -106,18 +114,20 @@ export function useDrill(base: BufferGeometry, settings: object | null) {
 
   const last = asked && drilled?.base === base ? drilled : null;
   const current = last?.asked === asked ? last : null;
-  const error =
+  const failed =
     !current && failure?.base === base && failure.asked === asked
-      ? failure.message
-      : "";
+      ? failure
+      : null;
   return {
     last,
     current,
-    error,
-    working: Boolean(asked) && !current && !error,
-    retry: () => {
-      setFailure(null);
-      setAttempt((count) => count + 1);
-    },
+    error: failed?.message ?? "",
+    working: Boolean(asked) && !current && !failed,
+    retry: failed?.passing
+      ? () => {
+          setFailure(null);
+          setAttempt((count) => count + 1);
+        }
+      : null,
   };
 }
