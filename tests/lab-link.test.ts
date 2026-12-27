@@ -234,7 +234,7 @@ test("a shape saved at its lab's exact defaults opens as itself", () => {
     if (slug === "pinch") continue;
     const href = labSettingsHref(`/make/${slug}`, saved);
     assert.equal(href, `/make/${slug}?size=100`);
-    // The lab and the Texture Lab both read the link's query this way.
+    // The lab and the STL Lab both read the link's query this way.
     const { search } = new URL(href, "https://garageholds.com");
     assert.deepEqual(readLink(search, defaults, presets), {
       parameters: defaults,

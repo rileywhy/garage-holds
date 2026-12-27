@@ -1,6 +1,6 @@
 "use client";
 
-import { Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Parameters, Preview } from "./api";
 import {
@@ -11,6 +11,7 @@ import {
   MIN_HOLE_SEAT,
   footprintBox,
   formatHoles,
+  freeSpot,
   holeAxis,
   holeDiameters,
   onBack,
@@ -53,7 +54,13 @@ export function CustomMountingEditor({
   } | null>(null);
   const [selected, setSelected] = useState(0);
   const holes = dragging?.holes ?? committed;
+  const selectedHole = holes[selected];
+  const seat = Math.max(MIN_HOLE_SEAT, Number(parameters.seat_depth) || 6);
   const canvas = useRef<HTMLCanvasElement>(null);
+  // The panel's width: none while its tab is closed, so the hold is drawn
+  // once there is somewhere to draw it.
+  const [room, setRoom] = useState(0);
+  const container = useRef<HTMLDivElement>(null);
   // The shaded hold without its holes, kept between redraws: a drag moves
   // only the holes, and an uploaded hold can have half a million triangles.
   const body = useRef<{ key: unknown[]; image: HTMLCanvasElement } | null>(
@@ -62,9 +69,10 @@ export function CustomMountingEditor({
 
   // The frame is kept while the hold is rebuilt with new holes, so the
   // drawing does not jump: it follows the body, not the holes.
+  const vertices = preview?.vertices;
   const frame = useMemo(() => {
-    if (!preview?.vertices.length) return null;
-    const box = footprintBox(preview.vertices);
+    if (!vertices?.length) return null;
+    const box = footprintBox(vertices);
     return {
       ...box,
       left: box.minX - PAD,
@@ -72,14 +80,23 @@ export function CustomMountingEditor({
       width: box.maxX - box.minX + 2 * PAD,
       height: box.maxY - box.minY + 2 * PAD,
     };
-  }, [preview]);
+  }, [vertices]);
+
+  const framed = Boolean(frame);
+  useEffect(() => {
+    if (!container.current) return;
+    const observer = new ResizeObserver(([entry]) =>
+      setRoom(Math.floor(entry.contentRect.width)),
+    );
+    observer.observe(container.current);
+    return () => observer.disconnect();
+  }, [framed]);
 
   useEffect(() => {
     const element = canvas.current;
-    if (!element || !frame || !preview) return;
+    if (!element || !frame || !preview || !room) return;
     // The panel's width, or less for a tall hold, which would otherwise
     // push the hole list far down the panel.
-    const room = element.parentElement?.clientWidth ?? element.clientWidth;
     const ratio = window.devicePixelRatio || 1;
     const scale = Math.min(room / frame.width, MAX_HEIGHT / frame.height);
     element.style.width = `${frame.width * scale}px`;
@@ -99,7 +116,13 @@ export function CustomMountingEditor({
     const styles = getComputedStyle(element);
     const recess =
       styles.getPropertyValue("--lab-mount-hole").trim() || "#c2410c";
-    const key = [preview, frame, color, element.width, element.height];
+    const key = [
+      preview.vertices,
+      preview.faces,
+      color,
+      element.width,
+      element.height,
+    ];
     if (!body.current?.key.every((part, i) => part === key[i])) {
       const image = document.createElement("canvas");
       image.width = element.width;
@@ -168,7 +191,7 @@ export function CustomMountingEditor({
       g.fillText(String(index + 1), 0, 0);
       g.restore();
     });
-  }, [frame, preview, holes, parameters, selected, color]);
+  }, [frame, preview, holes, parameters, selected, color, room]);
 
   function toModel(event: React.PointerEvent<HTMLCanvasElement>) {
     const rect = event.currentTarget.getBoundingClientRect();
@@ -197,6 +220,13 @@ export function CustomMountingEditor({
     onChange(formatHoles(next));
   }
 
+  function add(bolt: boolean, x: number, y: number) {
+    // As deep as the last hole of its kind that was worked on.
+    const like = selectedHole?.bolt === bolt ? selectedHole : null;
+    setSelected(holes.length);
+    commit([...holes, { bolt, x, y, seat: like?.seat ?? seat }]);
+  }
+
   function update(index: number, change: Partial<CustomHole>) {
     commit(
       holes.map((h, i) => {
@@ -214,13 +244,11 @@ export function CustomMountingEditor({
   }
 
   if (!frame) return null;
-  const selectedHole = holes[selected];
-  const seat = Math.max(MIN_HOLE_SEAT, Number(parameters.seat_depth) || 6);
   // The preview is drilled with the committed holes, so their openings
   // are gaps in its back that still count as back.
   const drilled = openings(parameters, committed);
   return (
-    <div className="lab-mount">
+    <div className="lab-mount" ref={container}>
       <canvas
         ref={canvas}
         className="lab-mount-canvas"
@@ -240,9 +268,7 @@ export function CustomMountingEditor({
             preview &&
             onBack(preview, x, y, drilled)
           ) {
-            const kind = selectedHole?.bolt === false ? selectedHole : null;
-            setSelected(holes.length);
-            commit([...holes, { bolt: false, x, y, seat: kind?.seat ?? seat }]);
+            add(false, x, y);
           }
         }}
         onPointerMove={(event) => {
@@ -265,14 +291,30 @@ export function CustomMountingEditor({
         }}
         onPointerCancel={() => setDragging(null)}
       />
+      <div className="lab-mount-add">
+        {[false, true].map((bolt) => (
+          <button
+            key={String(bolt)}
+            type="button"
+            className="button button-outline"
+            disabled={holes.length >= MAX_CUSTOM_HOLES}
+            onClick={() => {
+              const { x, y } = freeSpot(preview!, holes);
+              add(bolt, x, y);
+            }}
+          >
+            <Plus size={14} aria-hidden="true" />
+            {bolt ? "Add bolt" : "Add screw"}
+          </button>
+        ))}
+      </div>
       <p className="lab-hint">
-        Seen from the front. Click the hold to add a screw (up to{" "}
-        {MAX_CUSTOM_HOLES}), drag a hole to move it. Depth is how far off the
-        wall the recess starts: more plastic under the head, a shorter screw
-        into the wall. Give a screw an angle to drive it in like a pocket
-        hole: its head tips the way it leans, the dashed line shows where its
-        pocket runs out of the hold, and depth is then measured along the
-        screw.
+        Seen from the front. Click the hold to add a screw, drag a hole to move
+        it; up to {MAX_CUSTOM_HOLES} holes. Depth is how far off the wall the
+        recess starts: deeper leaves more plastic under the head. A screw with
+        an angle goes in like a pocket hole: its head tips the way it leans, the
+        dashed line shows where the driver comes in, and its depth is measured
+        along the screw.
       </p>
       <ol className="lab-mount-list">
         {holes.map((hole, index) => (
@@ -333,7 +375,9 @@ export function CustomMountingEditor({
                 <span>Lean</span>
                 <select
                   aria-label={`Hole ${index + 1} lean`}
-                  value={LEANS.some((l) => l.value === hole.lean) ? hole.lean : ""}
+                  value={
+                    LEANS.some((l) => l.value === hole.lean) ? hole.lean : ""
+                  }
                   onChange={(e) =>
                     update(index, { lean: Number(e.target.value) })
                   }

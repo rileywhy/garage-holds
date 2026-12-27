@@ -11,12 +11,6 @@ import {
 import { mirrorSettings } from "../src/features/hold-lab/mirror";
 import { linkSearch, readLink } from "../src/features/lab-link/lab-link";
 import { labFilename } from "../src/features/labs/conventions";
-import {
-  createPaintMask,
-  mirrorPaintMask,
-  paintSegment,
-  sampleCoverage,
-} from "../src/features/textures/paint-mask";
 import { threeMf, unzip, zip } from "./support/files";
 
 type Corner = [number, number, number];
@@ -306,17 +300,9 @@ test("a mirrored file's name says so", () => {
   assert.equal(mirroredName("jug"), "jug-mirrored");
 });
 
-test("painted coverage crosses over with the hold", () => {
-  const mask = createPaintMask({ x: -50, y: -10 }, { x: 30, y: 20 }, false);
-  const spot = { x: -35, y: 5 };
-  paintSegment(mask, spot, spot, { radius: 8, softness: 0.5, erase: false });
-  const mirrored = mirrorPaintMask(mask);
-  assert.ok(sampleCoverage(mirrored, 35, 5) > 0.9);
-  assert.equal(sampleCoverage(mirrored, -20, 5), 0);
-  for (const x of [-42, -35, -30, 0, 20])
-    assert.ok(
-      Math.abs(sampleCoverage(mask, x, 7) - sampleCoverage(mirrored, -x, 7)) <
-        1e-6,
-      String(x),
-    );
+test("a leaning screw leans the other way in the mirror", () => {
+  const before = { mirror: false, custom_holes: "s,10,5,8,30,90;s,-4,0,8,20" };
+  const after = mirrorSettings(before);
+  assert.equal(after.custom_holes, "s,-10,5,8,30,270;s,4,0,8,20");
+  assert.deepEqual(mirrorSettings(after), before);
 });

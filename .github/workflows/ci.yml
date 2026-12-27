@@ -125,7 +125,15 @@ jobs:
       - run: npm ci
       - run: python -m pip install -r tools/crimp-generator/requirements.txt
       - run: npx playwright install --with-deps chromium
+      - run: mkdir -p lab-pictures
       - run: bash scripts/test-lab-e2e.sh
+        env:
+          LAB_PICTURES: ${{ github.workspace }}/lab-pictures
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lab-pictures
+          path: lab-pictures
 
   ownership:
     name: Ownership tests on a local Supabase stack

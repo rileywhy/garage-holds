@@ -2974,6 +2974,14 @@ svg {
   cursor: crosshair;
   touch-action: none;
 }
+.lab-mount-add {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.lab-mount-add .button {
+  padding: 8px 10px;
+}
 .lab-mount-list {
   display: flex;
   flex-direction: column;

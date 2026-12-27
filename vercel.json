@@ -42,7 +42,7 @@
       "maxDuration": 60,
       "memory": 1024
     },
-    "api/screw.py": {
+    "api/drill.py": {
       "maxDuration": 30,
       "memory": 1024
     },

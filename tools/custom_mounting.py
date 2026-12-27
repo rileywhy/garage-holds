@@ -56,8 +56,8 @@ REACH = 400.0  # mm either way of the hold's origin
 MAX_SEAT = 150.0
 MIN_SEAT = MANUAL_MIN_SEAT
 # A leaning screw leans at least MIN_ANGLE: less gains nothing over a
-# straight one, and the Texture Lab finds a lean by how oval its opening
-# is, which is too slight to read below that.
+# straight one, and the STL Lab finds a lean in an opened file by how oval
+# its opening is, which is too slight to read below that.
 MIN_ANGLE = 10.0
 MAX_ANGLE = 45.0
 # The tiny inset that keeps a check off the exact edge of a slice.

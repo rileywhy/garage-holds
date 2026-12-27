@@ -36,10 +36,7 @@ import {
 } from "./grades";
 import { HoldCard } from "./hold-card";
 import { LabCarousel } from "../labs/lab-carousel";
-import {
-  canImportStl,
-  textureLabHref,
-} from "@/features/textures/source-options";
+import { canImportStl, stlLabHref } from "@/features/textures/source-options";
 
 // Typing pauses this long before the address changes and the server is
 // asked for the matching page.
@@ -340,9 +337,9 @@ export function CatalogBrowser({
                       hold.files.some(canImportStl) && (
                         <Link
                           className="button button-outline"
-                          href={textureLabHref("hold", hold.id)}
+                          href={stlLabHref("hold", hold.id)}
                         >
-                          Texture this hold
+                          Drill or texture
                         </Link>
                       )
                     }

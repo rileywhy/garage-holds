@@ -10,7 +10,7 @@ import { PRESET_LAB_NAMES } from "./saved-presets";
 import type { AccountPreset } from "./repository";
 import {
   canImportPreset,
-  textureLabHref,
+  stlLabHref,
 } from "@/features/textures/source-options";
 
 // The lab presets on the Saved page: shapes saved in the labs, apart from
@@ -64,9 +64,9 @@ export function PresetList({ presets }: { presets: AccountPreset[] }) {
                 {canImportPreset(preset.lab) && (
                   <Link
                     className="button button-outline"
-                    href={textureLabHref("preset", preset.id)}
+                    href={stlLabHref("preset", preset.id)}
                   >
-                    Texture this hold
+                    Drill or texture
                   </Link>
                 )}
                 <button

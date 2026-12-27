@@ -33,11 +33,10 @@ test("lab routes, navigation and presets agree with LABS", () => {
     "/make",
     ...LABS.map(({ href }) => href),
     "/make/texture",
-    "/make/screw",
   ]);
   assert.deepEqual(
     CLIENT_ROUTES.filter((route) => route.startsWith("/make/")).sort(),
-    [...hrefs, "/make/texture", "/make/screw"].sort(),
+    [...hrefs, "/make/texture"].sort(),
   );
   assert.deepEqual(PRESET_LABS, slugs);
   assert.deepEqual(Object.keys(PRESET_LAB_NAMES), slugs);
@@ -106,7 +105,7 @@ test("generator configuration and required files agree with LABS", () => {
     functions
       .filter(
         (path) =>
-          !["api/preview_mesh.py", "api/jug_force.py", "api/screw.py"].includes(
+          !["api/preview_mesh.py", "api/jug_force.py", "api/drill.py"].includes(
             path,
           ),
       )

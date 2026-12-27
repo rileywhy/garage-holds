@@ -40,7 +40,8 @@ class TextTests(unittest.TestCase):
     def test_round_trip_and_canonical_text(self):
         text = "s,-40.54,8,6;b,0,-0.01,12.25"
         self.assertEqual(
-            cm.parse(text), [(False, -40.54, 8.0, 6.0), (True, 0.0, -0.01, 12.25)]
+            cm.parse(text),
+            [(False, -40.54, 8.0, 6.0, 0, 0), (True, 0.0, -0.01, 12.25, 0, 0)],
         )
         self.assertEqual(cm.format_holes(cm.parse(text)), "s,-40.5,8,6;b,0,0,12.2")
         self.assertEqual(cm.parse(""), [])
@@ -54,6 +55,12 @@ class TextTests(unittest.TestCase):
             ("s,900,2,3", "too far"),
             ("s,1,2,-1", "depth"),
             (";".join(["s,0,0,5"] * 13), "at most 12"),
+            ("s,0,0,5,30,90,1", "hole 1 must be"),
+            ("s,0,0,5,nan", "finite"),
+            ("s,0,0,5,5", "10 to 45 degrees"),
+            ("s,0,0,5,50", "10 to 45 degrees"),
+            ("s,0,0,5,-20", "10 to 45 degrees"),
+            ("b,0,0,5,20", "goes in straight"),
         ):
             with self.subTest(text=text), self.assertRaisesRegex(ValueError, words):
                 cm.parse(text)
@@ -62,11 +69,24 @@ class TextTests(unittest.TestCase):
         # A recess starting at the wall leaves the head nothing to pull on.
         self.assertEqual(cm.MIN_SEAT, 2.0)
         self.assertEqual(cm.parse("s,1,2,0;b,1,2,1.5;s,1,2,2.5"), [
-            (False, 1.0, 2.0, 2.0),
-            (True, 1.0, 2.0, 2.0),
-            (False, 1.0, 2.0, 2.5),
+            (False, 1.0, 2.0, 2.0, 0, 0),
+            (True, 1.0, 2.0, 2.0, 0, 0),
+            (False, 1.0, 2.0, 2.5, 0, 0),
         ])
         self.assertEqual(cm.split({cm.KEY: "s,1,2,0"})[1], "s,1,2,2")
+
+    def test_a_lean_is_kept_and_a_straight_hole_reads_as_it_always_did(self):
+        for text, canonical in (
+            ("s,0,-20,8,30", "s,0,-20,8,30"),
+            ("s,0,-20,8,30,90", "s,0,-20,8,30,90"),
+            ("s,0,-20,8,30,-90", "s,0,-20,8,30,270"),
+            ("s,0,-20,8,30,360", "s,0,-20,8,30"),
+            ("s,0,-20,8,0,90", "s,0,-20,8"),
+            ("b,0,-20,8,0", "b,0,-20,8"),
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(cm.format_holes(cm.parse(text)), canonical)
+                self.assertEqual(cm.parse(canonical), cm.parse(text))
 
     def test_split_keeps_other_settings(self):
         values, holes = cm.split({"width": 4, cm.KEY: "s,1.04,2,3"})
@@ -155,6 +175,30 @@ class LabTests(unittest.TestCase):
                 notes = model.custom_mounting["notes"]
                 self.assertEqual(len(notes), 1, notes)
                 self.assertIn("hole 1 is deeper than the hold is thick there", notes[0])
+
+    def test_a_leaning_screw_is_drilled_in_a_lab(self):
+        module = api("sloper")
+        values, _ = cm.split(schema(module)["defaults"])
+        p = parse(module, values)
+        text = "s,0,0,12,20,90"
+        model = module.cached_model(p, "preview", text)
+        self.assertEqual(model.custom_mounting["notes"], [])
+        self.assertTrue(model.mesh.is_watertight)
+        solid = _solid(model.mesh)
+        # Open along the lean, and closed straight above where it starts.
+        for z in (1, 8, 14):
+            section = solid.slice(z).to_polygons()
+            self.assertFalse(_inside((z * np.tan(np.radians(20)), 0), section))
+        self.assertTrue(_inside((-2, 0), solid.slice(14).to_polygons()))
+
+    def test_a_lean_that_brings_the_head_to_the_wall_is_noted(self):
+        module = api("sloper")
+        values, _ = cm.split(schema(module)["defaults"])
+        p = parse(module, values)
+        notes = module.cached_model(p, "preview", "s,0,0,4,45").custom_mounting[
+            "notes"
+        ]
+        self.assertTrue(any("low side" in note for note in notes), notes)
 
     def test_bolts_and_depths_are_drilled_as_asked(self):
         module = api("pinch")

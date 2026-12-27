@@ -54,6 +54,19 @@ export function holeAxis(hole: Pick<CustomHole, "angle" | "lean">) {
   };
 }
 
+// The same hole on the hold left for right: its place and its lean cross
+// over.
+export function mirrorHole(hole: CustomHole): CustomHole {
+  return {
+    ...hole,
+    x: -hole.x,
+    ...(hole.lean && { lean: (360 - hole.lean) % 360 }),
+  };
+}
+
+export const mirrorHoles = (text: unknown) =>
+  formatHoles(parseHoles(text).map(mirrorHole));
+
 // Settings that only steer the automatic layout, hidden while holes are
 // placed by hand.
 export const AUTOMATIC_ONLY = new Set([
@@ -106,11 +119,18 @@ const tenth = (value: number) => {
 export function formatHoles(holes: CustomHole[]): string {
   return holes
     .map((h) => {
-      const fields = [h.bolt ? "b" : "s", tenth(h.x), tenth(h.y), tenth(h.seat)];
+      const fields = [
+        h.bolt ? "b" : "s",
+        tenth(h.x),
+        tenth(h.y),
+        tenth(h.seat),
+      ];
       const angle = tenth(h.angle ?? 0);
       if (angle !== "0") {
         fields.push(angle);
-        const lean = tenth((((Math.round((h.lean ?? 0) * 10) / 10) % 360) + 360) % 360);
+        const lean = tenth(
+          (((Math.round((h.lean ?? 0) * 10) / 10) % 360) + 360) % 360,
+        );
         if (lean !== "0") fields.push(lean);
       }
       return fields.join(",");
@@ -199,22 +219,52 @@ export function onBack(
   drilled: Opening[] = [],
 ) {
   if (drilled.some((o) => Math.hypot(o.x - x, o.y - y) <= o.r)) return true;
-  const v = preview.vertices;
+  const back = backFaces(preview);
+  return !back.length || covers(back, x, y);
+}
+
+// The triangles lying on the wall, as corners.
+function backFaces({ vertices, faces }: Pick<Preview, "vertices" | "faces">) {
   let wall = Infinity;
-  for (const vertex of v) wall = Math.min(wall, vertex[2]);
-  let anyBack = false;
-  for (const [i, j, k] of preview.faces) {
-    const a = v[i],
-      b = v[j],
-      c = v[k];
-    if (Math.max(a[2], b[2], c[2]) > wall + ON_WALL) continue;
-    anyBack = true;
+  for (const vertex of vertices) wall = Math.min(wall, vertex[2]);
+  return faces
+    .filter((f) => f.every((i) => vertices[i][2] <= wall + ON_WALL))
+    .map((f) => f.map((i) => vertices[i]));
+}
+
+function covers(back: number[][][], x: number, y: number) {
+  return back.some(([a, b, c]) => {
     const d1 = (x - b[0]) * (a[1] - b[1]) - (a[0] - b[0]) * (y - b[1]);
     const d2 = (x - c[0]) * (b[1] - c[1]) - (b[0] - c[0]) * (y - c[1]);
     const d3 = (x - a[0]) * (c[1] - a[1]) - (c[0] - a[0]) * (y - a[1]);
     const negative = d1 < 0 || d2 < 0 || d3 < 0;
     const positive = d1 > 0 || d2 > 0 || d3 > 0;
-    if (!(negative && positive)) return true;
-  }
-  return !anyBack;
+    return !(negative && positive);
+  });
+}
+
+// Where one more hole has the most room: the spot on the flat back furthest
+// from the other holes and from the hold's edge. It is only a start; the
+// maker drags it from there.
+export function freeSpot(
+  preview: Pick<Preview, "vertices" | "faces">,
+  holes: Pick<CustomHole, "x" | "y">[],
+) {
+  const { minX, maxX, minY, maxY } = footprintBox(preview.vertices);
+  const back = backFaces(preview);
+  const best = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  const STEPS = 20;
+  let room = -1;
+  for (let i = 1; i < STEPS; i++)
+    for (let j = 1; j < STEPS; j++) {
+      const x = minX + (i / STEPS) * (maxX - minX);
+      const y = minY + (j / STEPS) * (maxY - minY);
+      let free = 2 * Math.min(x - minX, maxX - x, y - minY, maxY - y);
+      for (const hole of holes)
+        free = Math.min(free, Math.hypot(hole.x - x, hole.y - y));
+      if (free <= room || (back.length && !covers(back, x, y))) continue;
+      room = free;
+      Object.assign(best, { x, y });
+    }
+  return best;
 }

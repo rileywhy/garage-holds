@@ -1,7 +1,7 @@
-"""Screw Lab on Vercel: one Python function behind /api/screw.
+"""STL Lab on Vercel: one Python function behind /api/drill.
 
 POST a packed hold with its hole settings; the drilled hold comes back
-packed the same way (see tools/screw_lab.py, which also runs it locally).
+packed the same way (see tools/stl_drill.py, which also runs it locally).
 Nothing is stored.
 """
 
@@ -12,7 +12,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from tools import screw_lab  # noqa: E402
+from tools import stl_drill  # noqa: E402
 
 CONTENT_TYPE = "application/octet-stream"
 
@@ -38,9 +38,9 @@ class handler(BaseHTTPRequestHandler):  # noqa: N801 (Vercel's expected name)
             return
         try:
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= screw_lab.MAX_BODY:
+            if not 0 < length <= stl_drill.MAX_BODY:
                 raise ValueError("This hold is too detailed to send.")
-            self.send(200, screw_lab.drill(self.rfile.read(length)), CONTENT_TYPE)
+            self.send(200, stl_drill.drill(self.rfile.read(length)), CONTENT_TYPE)
         except (ValueError, TypeError, OverflowError) as error:
             self.send(400, dict(error=str(error)))
         except Exception:

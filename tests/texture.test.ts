@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  plainStlFilename,
   texturePngFilename,
   texturedStlFilename,
 } from "../src/features/textures/export-name";
 import { BufferGeometry, Float32BufferAttribute } from "three";
 import {
+  flipHeightMap,
   makeHeightMap,
   rotateHeightMap,
   sampleHeight,
@@ -225,4 +227,31 @@ test("texture scale spaces the relief across the same hold footprint", () => {
     assert.equal(points.getZ(0), 0);
   }
   assert.equal(surface.getAttribute("position").getZ(1), 8);
+});
+
+test("a mirrored hold's PNG is the same tile the other way round", () => {
+  const map = makeHeightMap(
+    { pattern: "sweeping-strata", seed: 3, density: 2 },
+    64,
+  );
+  const flipped = flipHeightMap(map);
+  assert.notDeepEqual(flipped.pixels, map.pixels);
+  assert.deepEqual(flipHeightMap(flipped).pixels, map.pixels);
+  for (const [u, v] of [
+    [0, 0],
+    [0.13, 0.7],
+    [2.49, -0.31],
+  ])
+    assert.ok(
+      Math.abs(sampleHeight(map, u, v) - sampleHeight(flipped, -u, v)) < 1e-9,
+    );
+});
+
+test("a file's name says what was done to the hold", () => {
+  const hold = "jug.stl";
+  assert.equal(plainStlFilename({ hold }), "jug.stl");
+  assert.equal(
+    plainStlFilename({ hold, mirrored: true, drilled: true }),
+    "jug-mirrored-drilled.stl",
+  );
 });

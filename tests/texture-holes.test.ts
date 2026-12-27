@@ -11,7 +11,10 @@ import {
   refineSurface,
 } from "../src/features/textures/displacement";
 import { makeHeightMap } from "../src/features/textures/height-map";
-import { findMountingHoles } from "../src/features/textures/mounting-holes";
+import {
+  findMountingHoles,
+  holeClearance,
+} from "../src/features/textures/mounting-holes";
 
 // A round hold drilled the way the labs drill (tools/hold_mounting.py): a
 // shank up from the back, a countersink cone for a screw, then the head
@@ -198,4 +201,85 @@ test("a scan with a huge outline does not throw", () => {
   const disc = new BufferGeometry();
   disc.setAttribute("position", new Float32BufferAttribute(positions, 3));
   assert.deepEqual(findMountingHoles(disc), []);
+});
+
+// A block with a screw leaning `degrees` toward +X: its shank, countersink
+// and recess as rings about the leaning axis, cut off at the back and top.
+function leaningHold(degrees: number) {
+  const a = (degrees * Math.PI) / 180;
+  const [HEIGHT, SIDES, SEAT] = [30, 48, 12];
+  // Where the generator line at angle t and radius r meets the height z.
+  const at = (r: number, t: number, z: number) => {
+    const [u, v] = [r * Math.cos(t), r * Math.sin(t)];
+    // Axis (sin a, 0, cos a), across it (cos a, 0, -sin a) and (0, 1, 0).
+    const along = (z + u * Math.sin(a)) / Math.cos(a);
+    return [along * Math.sin(a) + u * Math.cos(a), v, z];
+  };
+  const on = (r: number, t: number, along: number) => {
+    const [u, v] = [r * Math.cos(t), r * Math.sin(t)];
+    return [
+      along * Math.sin(a) + u * Math.cos(a),
+      v,
+      along * Math.cos(a) - u * Math.sin(a),
+    ];
+  };
+  const square = (t: number, z: number) => {
+    const [x, y] = [Math.cos(t), Math.sin(t)];
+    const reach = 45 / Math.max(Math.abs(x), Math.abs(y));
+    return [x * reach + 5, y * reach, z];
+  };
+  const rings = [
+    (t: number) => square(t, 0),
+    (t: number) => at(2.75, t, 0),
+    (t: number) => on(2.75, t, SEAT),
+    (t: number) => on(5.5, t, SEAT + 2.75),
+    (t: number) => at(5.5, t, HEIGHT),
+    (t: number) => square(t, HEIGHT),
+    (t: number) => square(t, 0),
+  ];
+  const positions: number[] = [];
+  for (let i = 0; i < SIDES; i++)
+    for (let r = 0; r + 1 < rings.length; r++) {
+      const [t, u] = [i, i + 1].map((n) => (n / SIDES) * 2 * Math.PI);
+      const [p, q, s, w] = [
+        rings[r](t),
+        rings[r](u),
+        rings[r + 1](u),
+        rings[r + 1](t),
+      ];
+      positions.push(...p, ...s, ...q, ...p, ...w, ...s);
+    }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute("position", new Float32BufferAttribute(positions, 3));
+  return geometry;
+}
+
+test("a leaning screw is found with its recess and the way it leans", () => {
+  for (const degrees of [10, 20, 30, 45]) {
+    const hold = leaningHold(degrees);
+    const holes = findMountingHoles(hold);
+    assert.equal(holes.length, 1, `${degrees} degrees`);
+    const [{ x, y, radius, axis }] = holes;
+    assert.ok(Math.hypot(x, y) < 0.1, `at ${x}, ${y}`);
+    assert.ok(Math.abs(radius - 5.5) < 0.3, `${degrees}: radius ${radius}`);
+    assert.ok(axis);
+    assert.ok(Math.abs(axis.x - Math.sin((degrees * Math.PI) / 180)) < 0.03);
+    assert.ok(Math.abs(axis.y) < 0.03);
+  }
+});
+
+test("texture stays off a leaning screw's whole recess, and no further", () => {
+  const a = Math.PI / 6;
+  const axis = { x: Math.sin(a), y: 0, z: Math.cos(a) };
+  const holes = [{ x: 0, y: 0, radius: 5.5, axis }];
+  // On the recess's wall 30 mm up its axis, and 10 mm clear of it.
+  for (const [across, keep] of [
+    [5.49, 0],
+    [15.5, 1],
+  ]) {
+    const point = [30 * axis.x, across, 30 * axis.z];
+    assert.equal(holeClearance(holes, point[0], point[1], 1.5, point[2]), keep);
+  }
+  // Straight above where the screw meets the wall there is only plastic.
+  assert.equal(holeClearance(holes, 0, 0, 1.5, 30), 1);
 });
