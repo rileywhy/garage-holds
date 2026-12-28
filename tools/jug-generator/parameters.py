@@ -276,6 +276,18 @@ def finite_number(value) -> bool:
         return False
 
 
+def tallest_body(size):
+    """The most body height a design may carry at this overall size. The
+    screw fit may grow a jug to the engine's limit after scaling, which below
+    100% is more than the slider offers before it. The saved design carries
+    that height, and clamping it on reopening built a slightly different jug
+    and reported it as adjusted (RIL-197)."""
+    limit = crimp.JUG_MAXIMA["body_height"]
+    if isinstance(size, bool) or not isinstance(size, (int, float)):
+        return limit
+    return max(limit, limit * 100 / size)
+
+
 def parse_parameters(values):
     if not isinstance(values, dict):
         raise ValueError("Settings must be a JSON object.")
@@ -289,7 +301,10 @@ def parse_parameters(values):
         if isinstance(value, (int, float)) and not isinstance(value, bool):
             if not finite_number(value):
                 raise ValueError(f"{item['label']} must be a finite number.")
-            merged[item["key"]] = min(item["max"], max(item["min"], value))
+            highest = item["max"]
+            if item["key"] == "body_height":
+                highest = tallest_body(merged["size"])
+            merged[item["key"]] = min(highest, max(item["min"], value))
     if isinstance(merged["width"], (int, float)) and isinstance(
         merged["end_rounding"], (int, float)
     ):
@@ -307,9 +322,14 @@ def parse_parameters(values):
     ):
         raise ValueError("Grip controls must be numbers.")
     merged["incut"] = _incut(bite)
+    # The shared parser takes no body past the slider; a fitted one goes
+    # around it (tallest_body).
+    height = merged["body_height"]
+    if isinstance(height, (int, float)) and not isinstance(height, bool):
+        merged["body_height"] = min(crimp.JUG_MAXIMA["body_height"], height)
     parsed = crimp.parse_parameters(merged, jug=True)
     return Parameters(
-        **(asdict(parsed) | {"size": size}), end_wrap=wrap, arc_rise=rise, grip_quality=bite, juggier=juggier,
+        **(asdict(parsed) | {"size": size, "body_height": height}), end_wrap=wrap, arc_rise=rise, grip_quality=bite, juggier=juggier,
         screw_arc=screw_arc, shape=shape, **bar,
     )
 
