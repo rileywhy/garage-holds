@@ -214,6 +214,23 @@ test("a 3MF's build is mirrored as one, or object by object on plates", async ()
   ]);
 });
 
+test("a part switched off for printing stays off in a mirrored 3MF", async () => {
+  const off = '<item objectid="1" printable="0"/>';
+  const mirrored = await mirrorFile(
+    threeMf(`<item objectid="1" printable="1"/>${off}`),
+    "3mf",
+  );
+  assert.deepEqual(
+    [
+      ...unzip(mirrored)
+        .get("3D/hold.model")!
+        .toString()
+        .matchAll(/<item\b[^>]*?printable="([^"]*)"/g),
+    ].map(([, printable]) => printable),
+    ["1", "0"],
+  );
+});
+
 test("a 3MF that would not come out mirrored is refused", async () => {
   const item = '<item objectid="1"/>';
   const refused: [ArrayBuffer, RegExp][] = [

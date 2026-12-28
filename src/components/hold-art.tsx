@@ -59,7 +59,7 @@ export function HoldVisual({
       <small>
         Model files available ·{" "}
         {hold.files.some((file) => file.extension.toLowerCase() === "3mf")
-          ? "3D preview not made yet"
+          ? "No 3D preview yet. Very large 3MFs go without one."
           : "STL needed for a preview"}
       </small>
     </div>

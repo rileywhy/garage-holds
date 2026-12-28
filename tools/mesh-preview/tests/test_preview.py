@@ -3,10 +3,14 @@
 import io
 import json
 import os
+import struct
+import subprocess
 import sys
+import tempfile
 import threading
 import unittest
 import zipfile
+import zlib
 from unittest import mock
 from http.client import HTTPConnection
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -59,6 +63,30 @@ def make_3mf(parts):
         for name, text in parts.items():
             archive.writestr(name, text)
     return out.getvalue()
+
+
+def understated_3mf():
+    """A box whose packed file goes on for a gigabyte past the size that the
+    zip's directory gives for it."""
+    name = b"3D/3dmodel.model"
+    xml = model_xml(
+        object_xml("1", trimesh.creation.box(extents=(1, 1, 1))), '<item objectid="1"/>'
+    ).encode()
+    packer = zlib.compressobj(9, zlib.DEFLATED, -15)
+    packed = b"".join(
+        [packer.compress(xml), *(packer.compress(b" " * 2**20) for _ in range(1024)), packer.flush()]
+    )
+    sizes = struct.pack("<IIIHH", zlib.crc32(xml), len(packed), len(xml), len(name), 0)
+    file = b"PK\x03\x04" + struct.pack("<HHHHH", 20, 0, 8, 0, 33) + sizes + name + packed
+    record = (
+        b"PK\x01\x02"
+        + struct.pack("<HHHHHH", 20, 20, 0, 8, 0, 33)
+        + sizes
+        + struct.pack("<HHHII", 0, 0, 0, 0, 0)
+        + name
+    )
+    end = b"PK\x05\x06" + struct.pack("<HHHHIIH", 0, 0, 1, 1, len(record), len(file), 0)
+    return file + record + end
 
 
 class DecimateTests(unittest.TestCase):
@@ -227,6 +255,207 @@ class DecimateTests(unittest.TestCase):
         for name, source in cases.items():
             with self.subTest(name), self.assertRaises(ValueError):
                 simplify_stl(source)
+
+    def test_only_the_parts_of_a_3mf_that_print_are_drawn(self):
+        hold = trimesh.creation.box(extents=(10, 10, 10))
+        both = object_xml("1", hold) + object_xml("2", hold)
+        away = 'transform="1 0 0 0 1 0 0 0 1 50 0 0"'
+        group = (
+            '<object id="3"><components><component objectid="1"/>'
+            f'<component objectid="2" {away}/></components></object>'
+        )
+        # PrusaSlicer writes an object's parts as one mesh and says in its
+        # settings which of the triangles are what.
+        joined = trimesh.Trimesh(
+            [*hold.vertices, *(hold.vertices + (50, 0, 0))],
+            [*hold.faces, *(hold.faces + len(hold.vertices))],
+            process=False,
+        )
+
+        def prusa(*metadata):
+            return (
+                '<config><object id="1"><volume firstid="0" lastid="11">'
+                '<metadata type="volume" key="volume_type" value="ModelPart"/>'
+                '</volume><volume firstid="12" lastid="23">'
+                + "".join(
+                    f'<metadata type="volume" key="{key}" value="{value}"/>'
+                    for key, value in metadata
+                )
+                + "</volume></object></config>"
+            )
+
+        def bambu(subtype):
+            return (
+                '<config><object id="3"><part id="1" subtype="normal_part"/>'
+                f'<part id="2" subtype="{subtype}"/></object></config>'
+            )
+
+        root, item = "3D/3dmodel.model", '<item objectid="1"/>'
+        one_mesh = model_xml(object_xml("1", joined), item)
+        grouped = model_xml(both + group, '<item objectid="3"/>')
+        cases = {
+            "switched off": {
+                root: model_xml(both, f'{item}<item objectid="2" {away} printable="0"/>')
+            },
+            "Bambu modifier": {
+                root: grouped,
+                decimate.BAMBU_SETTINGS: bambu("modifier_part"),
+            },
+            "Prusa modifier": {
+                root: one_mesh,
+                decimate.PRUSA_SETTINGS: prusa(("volume_type", "ParameterModifier")),
+            },
+            "older Prusa modifier": {
+                root: one_mesh,
+                decimate.PRUSA_SETTINGS: prusa(("modifier", "1")),
+            },
+        }
+        for name, parts in cases.items():
+            with self.subTest(name):
+                mesh = decimate.load_3mf(make_3mf(parts))
+                self.assertEqual(len(mesh.faces), 12)
+                self.assertAlmostEqual(mesh.extents[0], 10, places=6)
+
+        # Ordinary parts are all drawn, whatever the settings are like.
+        for name, parts in {
+            "printable": {
+                root: model_xml(both, f'{item}<item objectid="2" {away} printable="1"/>')
+            },
+            "Bambu parts": {root: grouped, decimate.BAMBU_SETTINGS: bambu("normal_part")},
+            "Prusa parts": {
+                root: one_mesh,
+                decimate.PRUSA_SETTINGS: prusa(("volume_type", "ModelPart"), ("modifier", "0")),
+            },
+            "broken settings": {root: grouped, decimate.BAMBU_SETTINGS: "<config"},
+        }.items():
+            with self.subTest(name):
+                self.assertEqual(len(decimate.load_3mf(make_3mf(parts)).faces), 24)
+
+        with self.assertRaises(ValueError) as caught:
+            decimate.load_3mf(
+                make_3mf({root: model_xml(both, '<item objectid="1" printable="0"/>')})
+            )
+        self.assertIn("nothing that prints", str(caught.exception))
+
+    def test_a_small_upload_cannot_unpack_into_something_huge(self):
+        box = object_xml("1", trimesh.creation.box(extents=(1, 1, 1)))
+        item = '<item objectid="1"/>'
+        fine = model_xml(box, item)
+        root = "3D/3dmodel.model"
+        many = decimate.MAX_3MF_OBJECTS + 1
+
+        def padded(xml):
+            return make_3mf({root: fine.replace("<resources>", f"{xml}<resources>", 1)})
+
+        cases = {
+            "vertices nothing uses": make_3mf(
+                {
+                    root: model_xml(
+                        '<object id="2"><mesh><vertices>'
+                        + '<vertex x="0" y="0" z="0"/>' * 5_000
+                        + f"</vertices></mesh></object>{box}",
+                        item,
+                    )
+                }
+            ),
+            "objects": make_3mf(
+                {root: model_xml(box + "".join(f'<object id="{i}"/>' for i in range(2, many + 2)), item)}
+            ),
+            "items": make_3mf({root: model_xml(box, item * many)}),
+            "components": make_3mf(
+                {
+                    root: model_xml(
+                        f'{box}<object id="2"><components>'
+                        + '<component objectid="1"/>' * many
+                        + "</components></object>",
+                        item,
+                    )
+                }
+            ),
+            "names": padded("".join(f"<n{i}/>" for i in range(200_000))),
+            "prefixes": padded("".join(f'<a xmlns:p{i}="u"/>' for i in range(many))),
+            "nesting": padded("<a>" * 100),
+            "one tag": padded(f'<a b="{" " * 4_000_000}"/>'),
+            "entities": make_3mf({root: '<!DOCTYPE m [<!ENTITY b "0">]>' + fine}),
+            "files": make_3mf({root: fine, **{f"{i}.txt": "" for i in range(many)}}),
+            "settings": make_3mf(
+                {
+                    root: fine,
+                    decimate.BAMBU_SETTINGS: "<config>"
+                    + "".join(f'<part id="{i}" subtype="other"/>' for i in range(many))
+                    + "</config>",
+                }
+            ),
+        }
+        with mock.patch.object(decimate, "MAX_3MF_VERTICES", 4_000):
+            for name, source in cases.items():
+                with self.subTest(name), self.assertRaises(ValueError):
+                    simplify_stl(source)
+        self.assertEqual(simplify_stl(make_3mf({root: fine}))[1], 12)
+
+        squeezed = io.BytesIO()
+        with zipfile.ZipFile(squeezed, "w", zipfile.ZIP_BZIP2) as archive:
+            archive.writestr(root, fine)
+        with self.assertRaises(ValueError):
+            simplify_stl(squeezed.getvalue())
+
+    @unittest.skipUnless(sys.platform == "linux", "reads the peak from /proc")
+    def test_the_largest_3mfs_let_through_fit_the_functions_memory(self):
+        # A sheet at the triangle limit, with shared corners and with every
+        # triangle bringing its own, and a file whose directory says 1 KB
+        # of what unpacks to a gigabyte.
+        side = 774
+        self.assertGreater(2 * side * side, 0.99 * decimate.MAX_3MF_TRIANGLES)
+        point = [
+            f'<vertex x="{x * 0.31:.2f}" y="{y * 0.29:.2f}" z="{x * y % 7 * 0.05:.2f}"/>'
+            for x in range(side + 1)
+            for y in range(side + 1)
+        ]
+        corners = []
+        for x in range(side):
+            for at in range(x * (side + 1), x * (side + 1) + side):
+                corners.append((at, at + side + 1, at + 1))
+                corners.append((at + 1, at + side + 1, at + side + 2))
+
+        def sheet(vertices, triangles):
+            return make_3mf(
+                {
+                    "3D/3dmodel.model": model_xml(
+                        f'<object id="1"><mesh><vertices>{"".join(vertices)}</vertices><triangles>'
+                        + "".join(f'<triangle v1="{a}" v2="{b}" v3="{c}"/>' for a, b, c in triangles)
+                        + "</triangles></mesh></object>",
+                        '<item objectid="1"/>',
+                    )
+                }
+            )
+
+        sources = {
+            "shared corners": sheet(point, corners),
+            "own corners": sheet(
+                (point[at] for triangle in corners for at in triangle),
+                ((at, at + 1, at + 2) for at in range(0, 3 * len(corners), 3)),
+            ),
+            "understated": understated_3mf(),
+        }
+        del point, corners
+        run = (
+            "import sys; sys.path.insert(0, sys.argv[1]); import decimate\n"
+            "print(decimate.simplify_stl(open(sys.argv[2], 'rb').read())[1])\n"
+            "print(open('/proc/self/status').read().split('VmHWM:')[1].split()[0])"
+        )
+        for name, source in sources.items():
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                path = Path(folder) / "model.3mf"
+                path.write_bytes(source)
+                done = subprocess.run(
+                    [sys.executable, "-c", run, str(Path(decimate.__file__).parent), str(path)],
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(done.returncode, 0, done.stderr)
+                count, peak = map(int, done.stdout.split())
+                self.assertGreater(count, 0)
+                self.assertLess(peak / 1024, 950, "MB at the peak, of the function's 1024")
 
     def test_a_small_mesh_is_kept_and_an_empty_one_refused(self):
         source = big_stl(3)
