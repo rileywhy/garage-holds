@@ -1,7 +1,7 @@
 // The mirror switch: the same hold, left for right. The generator reflects
 // the finished body (see tools/mirror.py), so every lab has it.
 import type { Parameters } from "./api";
-import { CUSTOM_HOLES, formatHoles, parseHoles } from "./custom-mounting";
+import { CUSTOM_HOLES, mirrorHoles } from "./custom-mounting";
 
 export const MIRROR = "mirror";
 
@@ -14,11 +14,6 @@ export function mirrorOn(parameters: Parameters) {
 export function mirrorSettings(parameters: Parameters): Parameters {
   const next: Parameters = { ...parameters, [MIRROR]: !mirrorOn(parameters) };
   if (parameters[CUSTOM_HOLES])
-    next[CUSTOM_HOLES] = formatHoles(
-      parseHoles(parameters[CUSTOM_HOLES]).map((hole) => ({
-        ...hole,
-        x: -hole.x,
-      })),
-    );
+    next[CUSTOM_HOLES] = mirrorHoles(parameters[CUSTOM_HOLES]);
   return next;
 }

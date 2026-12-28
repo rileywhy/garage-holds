@@ -55,6 +55,9 @@ done <<<"$generators"
 export CUSTOM_SHAPE_API_URL=http://127.0.0.1:8791
 start custom-shape "$PYTHON" api/custom_shape.py
 urls+=("$CUSTOM_SHAPE_API_URL/api/custom_shape")
+export DRILL_API_URL=http://127.0.0.1:8800
+start drill "$PYTHON" api/drill.py
+urls+=("$DRILL_API_URL/api/drill")
 
 for i in "${!urls[@]}"; do wait_for_http "${urls[i]}" "${pids[i]}"; done
 

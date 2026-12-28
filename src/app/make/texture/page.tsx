@@ -1,29 +1,27 @@
-import Link from "next/link";
 import { LabNav } from "@/features/labs/lab-nav";
-import { TextureLab } from "@/features/textures/texture-lab";
+import { StlLab } from "@/features/stl-lab/stl-lab";
 import { pageMetadata } from "@/lib/page-metadata";
 import type { SearchParams } from "@/features/holds/catalog-query";
-import { savedTextureSources } from "@/features/textures/saved-sources";
+import { savedHoldSources } from "@/features/textures/saved-sources";
 
+// The STL Lab. It grew out of the Texture Lab and keeps its address, so
+// every link to that still opens.
 export const metadata = pageMetadata({
-  title: "Texture Lab: climbing hold height maps for OrcaSlicer",
+  title: "STL Lab: drill, texture and mirror any climbing hold",
   description:
-    "Generate texture height maps for climbing holds, preview relief in 3D, and export a PNG for OrcaSlicer or an approximate STL.",
+    "Open any climbing hold STL, add screw and bolt holes automatically or by hand, texture and mirror it, and download it ready to print.",
   path: "/make/texture",
 });
 
-export default async function TextureLabPage({
+export default async function StlLabPage({
   searchParams,
 }: {
   searchParams: Promise<SearchParams>;
 }) {
-  const [query, { options, unavailable }] = await Promise.all([
-    searchParams,
-    savedTextureSources(),
-  ]);
+  const [query, saved] = await Promise.all([searchParams, savedHoldSources()]);
   const presetId = typeof query.preset === "string" ? query.preset : "";
   const holdId = typeof query.hold === "string" ? query.hold : "";
-  const initialPreset = options.find(
+  const initialPreset = saved.options.find(
     (option) => option.id === `preset:${presetId}`,
   );
   const initialSource = presetId
@@ -35,16 +33,15 @@ export default async function TextureLabPage({
     <main className="main-container lab-page">
       <LabNav current="texture" />
       <div className="page-intro">
-        <h1>Texture Lab</h1>
+        <h1>STL Lab</h1>
         <p>
-          Make a height map and try it on a climbing hold.{" "}
-          <Link href="/orca-textures">OrcaSlicer import guide</Link>
+          Start from any hold. Drill it, texture it, mirror it, and download it
+          ready to print.
         </p>
       </div>
-      <TextureLab
+      <StlLab
         key={presetId || holdId}
-        savedOptions={options}
-        savedUnavailable={unavailable}
+        saved={saved}
         initialSource={initialSource}
         initialError={
           presetId && !initialPreset

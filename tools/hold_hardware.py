@@ -12,6 +12,7 @@ _FILE = json.loads(
     Path(__file__).with_name("hold_hardware.json").read_text(encoding="utf-8")
 )
 
+DEFAULTS = _FILE["defaults"]
 SHANK_DIAMETER = _FILE["defaults"]["shank_diameter"]
 HEAD_DIAMETER = _FILE["defaults"]["head_diameter"]
 BOLT_DIAMETER = _FILE["defaults"]["bolt_diameter"]

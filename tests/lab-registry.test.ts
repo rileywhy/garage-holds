@@ -104,7 +104,10 @@ test("generator configuration and required files agree with LABS", () => {
   assert.deepEqual(
     functions
       .filter(
-        (path) => !["api/preview_mesh.py", "api/jug_force.py"].includes(path),
+        (path) =>
+          !["api/preview_mesh.py", "api/jug_force.py", "api/drill.py"].includes(
+            path,
+          ),
       )
       .sort(),
     generatorSlugs.map((slug) => `api/${slug}.py`).sort(),

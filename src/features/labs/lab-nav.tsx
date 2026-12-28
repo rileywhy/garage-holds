@@ -27,8 +27,9 @@ export function LabNav({ current }: { current: string }) {
           <Link
             href="/make/texture"
             aria-current={current === "texture" ? "page" : undefined}
+            title="STL Lab"
           >
-            texture
+            stl
           </Link>
         </li>
       </ul>

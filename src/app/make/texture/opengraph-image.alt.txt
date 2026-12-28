@@ -1,1 +1,1 @@
-Sample sloper on the Garage Holds Texture Lab workbench
+A smooth sample hold on the Garage Holds workbench, ready to drill and texture

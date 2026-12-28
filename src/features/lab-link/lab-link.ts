@@ -49,7 +49,7 @@ export function parseLinkValue(
     return raw.trim() !== "" && Number.isFinite(value) ? value : null;
   }
   // Text is a short name, except a dozen hand-placed holes (custom_holes).
-  return raw.length <= (key === "custom_holes" ? 400 : 40) ? raw : null;
+  return raw.length <= (key === "custom_holes" ? 480 : 40) ? raw : null;
 }
 
 export function formatLinkValue(value: LinkValue): string {

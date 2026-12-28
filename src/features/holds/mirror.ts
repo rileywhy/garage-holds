@@ -7,15 +7,21 @@ import { mirror3mf } from "./mirror-3mf";
 // An STL's geometry (three vertices to a triangle, no index), in place.
 export function mirrorGeometry(geometry: BufferGeometry): BufferGeometry {
   const positions = geometry.getAttribute("position");
+  const [x, y, z] = [
+    new Float64Array(3),
+    new Float64Array(3),
+    new Float64Array(3),
+  ];
   for (let i = 0; i + 2 < positions.count; i += 3) {
-    const [a, b, c] = [i, i + 1, i + 2].map((vertex) => [
-      0 - positions.getX(vertex),
-      positions.getY(vertex),
-      positions.getZ(vertex),
-    ]);
-    [a, c, b].forEach(([x, y, z], corner) =>
-      positions.setXYZ(i + corner, x, y, z),
-    );
+    for (let corner = 0; corner < 3; corner++) {
+      x[corner] = 0 - positions.getX(i + corner);
+      y[corner] = positions.getY(i + corner);
+      z[corner] = positions.getZ(i + corner);
+    }
+    // First, third, second.
+    positions.setXYZ(i, x[0], y[0], z[0]);
+    positions.setXYZ(i + 1, x[2], y[2], z[2]);
+    positions.setXYZ(i + 2, x[1], y[1], z[1]);
   }
   positions.needsUpdate = true;
   geometry.computeVertexNormals();
