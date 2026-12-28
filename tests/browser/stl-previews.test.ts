@@ -314,11 +314,12 @@ for (const setup of SETUPS)
         await save("button", "hold-mirrored.stl"),
         Buffer.from(mirrorStl(new Uint8Array(stl).buffer)),
       );
+      // From 50 to 60 across the bed, as the original is.
       assert.equal(
         model(await save("button", "hold-mirrored.3mf")),
         model(new Uint8Array(threeMf(ITEM))).replace(
           "1 0 0 0 1 0 0 0 1 50 60 0",
-          "-1 0 0 0 1 0 0 0 1 50 60 0",
+          "-1 0 0 0 1 0 0 0 1 60 60 0",
         ),
       );
 
