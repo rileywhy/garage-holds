@@ -152,6 +152,37 @@ class DrillTests(unittest.TestCase):
         self.assertAlmostEqual(drilled.bounds[1][2], 45, places=3)
         self.assertTrue(drilled.is_watertight)
 
+    def test_a_crumb_beside_the_hold_is_left_out(self):
+        for size in (0.05, 0.5):
+            with self.subTest(size=size):
+                crumb = block((size, size, size), (60, 0))
+                crumb.apply_translation((0, 0, 10))
+                drilled, _ = drill(
+                    trimesh.util.concatenate([block(), crumb]),
+                    custom_holes="s,0,0,8",
+                )
+                self.assertTrue(drilled.is_watertight)
+                self.assertEqual(len(_solid(drilled).decompose()), 1)
+                self.assertAlmostEqual(drilled.bounds[1][0], 40, places=3)
+
+    def test_a_chip_a_hole_cuts_free_is_left_out(self):
+        # An arm over the block's front, held up only by a post that stands
+        # where the head goes. Drilled, what is left of it is loose.
+        def armed(thick):
+            post = trimesh.creation.box(extents=(1, thick, 3))
+            post.apply_translation((4, 0, 31))
+            arm = trimesh.creation.box(extents=(4, thick, thick))
+            arm.apply_translation((5.5, 0, 32))
+            return trimesh.util.concatenate([block(), post, arm])
+
+        drilled, _ = drill(armed(0.4), custom_holes="s,0,0,8")
+        self.assertTrue(drilled.is_watertight)
+        self.assertEqual(len(_solid(drilled).decompose()), 1)
+        self.assertAlmostEqual(drilled.bounds[1][2], 30, places=3)
+        # One big enough to print still is a piece cut off the hold.
+        with self.assertRaisesRegex(ValueError, "into pieces"):
+            drill(armed(1.5), custom_holes="s,0,0,8")
+
     def test_what_cannot_be_drilled_says_why(self):
         opened = block()
         opened.update_faces(np.arange(len(opened.faces)) > 0)

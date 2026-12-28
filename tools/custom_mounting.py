@@ -62,6 +62,9 @@ MIN_ANGLE = 10.0
 MAX_ANGLE = 45.0
 # How far (mm) a surface may move to get rid of slivers a cut leaves.
 SPECK = 0.002
+# A loose bit smaller than this, in mm³, prints as nothing or as a blob: it is
+# left out rather than counted as a part of the hold.
+CRUMB = 1.0
 # The tiny inset that keeps a check off the exact edge of a slice.
 BACK = 0.5
 
@@ -305,7 +308,7 @@ def drill_custom(mesh: trimesh.Trimesh, holes: list[Hole]):
             if _apart(hole, other) < (hole.head + other.head) / 2:
                 notes.append(f"holes {other_number} and {number} overlap")
     top = float(mesh.bounds[1, 2])
-    drilled = drill(solid, holes, top)
+    drilled = without_crumbs(drill(solid, holes, top))
     if pieces(drilled) != 1:
         raise ValueError(
             "The custom holes cut the hold into pieces. Move them apart or onto thicker plastic."
@@ -317,6 +320,31 @@ def pieces(solid) -> int:
     """How many separate bodies a solid is. The walls of a hollow inside one
     are a surface of their own too, facing in, and are not another body."""
     return sum(part.volume() > 0 for part in solid.decompose())
+
+
+def without_crumbs(solid):
+    """The solid without its loose bits too small to print: a speck a scan
+    or a CAD program left beside the hold, a sliver a hole cut free. A solid
+    that has none comes back as it was."""
+    parts = solid.decompose()
+    sizes = [abs(part.volume()) for part in parts]
+    # Tiny next to the hold too, or a hold drawn in meters would be a crumb.
+    crumb = min(CRUMB, max(sizes, default=0) / 1000)
+    kept = [part for part, size in zip(parts, sizes) if size >= crumb]
+    if len(kept) == len(parts):
+        return solid
+    vertices, faces, count = [], [], 0
+    for part in kept:
+        mesh = part.to_mesh()
+        vertices.append(mesh.vert_properties[:, :3])
+        faces.append(mesh.tri_verts + count)
+        count += len(mesh.vert_properties)
+    return manifold.Manifold(
+        manifold.Mesh(
+            vert_properties=np.vstack(vertices).astype(np.float32),
+            tri_verts=np.vstack(faces).astype(np.uint32),
+        )
+    )
 
 
 def _for_a_file(solid) -> trimesh.Trimesh:

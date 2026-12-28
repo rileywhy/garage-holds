@@ -165,7 +165,7 @@ const placements = (data: ArrayBuffer) =>
     ...unzip(data)
       .get("3D/hold.model")!
       .toString()
-      .matchAll(/<item\b[^>]*?transform="([^"]*)"/g),
+      .matchAll(/<(?:m:)?item\b[^>]*?transform="([^"]*)"/g),
   ].map(([, transform]) => transform.split(" ").map(Number));
 
 test("a 3MF's placement is reflected and nothing else in it changes", async () => {
@@ -176,9 +176,10 @@ test("a 3MF's placement is reflected and nothing else in it changes", async () =
     const data = threeMf(placed, settings, wide);
     const before = Buffer.from(data.slice(0));
     const mirrored = await mirrorFile(data, "3MF");
-    // A point times the matrix, then X turned over about where it stood.
+    // A point times the matrix, then X turned over where it stood: from 108
+    // to 128 both times.
     assert.deepEqual(placements(mirrored), [
-      [0, 1, 0, 1, 0, 0, 0, 0, 1, 128, 90, 5],
+      [0, 1, 0, 1, 0, 0, 0, 0, 1, 108, 90, 5],
     ]);
     const plain = threeMf(placed, settings);
     const was = unzip(plain);
@@ -204,14 +205,72 @@ test("a 3MF's build is mirrored as one, or object by object on plates", async ()
   const items =
     '<item objectid="1"/><item objectid="1" transform="1 0 0 0 1 0 0 0 1 40 0 0"></item>';
   assert.deepEqual(placements(await mirrorFile(threeMf(items), "3mf")), [
-    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, 0],
-    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 50, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0],
   ]);
   const plates = threeMf(items, { "Metadata/model_settings.config": "" });
   assert.deepEqual(placements(await mirrorFile(plates, "3mf")), [
-    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
-    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 40, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 0, 0],
+    [-1, 0, 0, 0, 1, 0, 0, 0, 1, 50, 0, 0],
   ]);
+});
+
+test("a mirrored 3MF stays where the original lay on the bed", async () => {
+  const model = (resources: string, build = "") =>
+    `<m:model xmlns:m="core" xmlns:p="production"><m:resources>${resources}</m:resources><m:build>${build}</m:build></m:model>`;
+  // 100 to 130 across the bed, in the mesh's own numbers.
+  const mesh = `<m:object id="1"><m:mesh><m:vertices>${[
+    [100, 90, 0],
+    [130, 90, 0],
+    [100, 120, 0],
+    [100, 90, 30],
+  ]
+    .map(([x, y, z]) => `<m:vertex x="${x}" y="${y}" z="${z}"/>`)
+    .join("")}</m:vertices></m:mesh></m:object>`;
+  const xs = async (files: Record<string, string>) =>
+    placements(await mirrorFile(threeMf("", files), "3mf")).map(
+      (placement) => placement[9],
+    );
+
+  // No placement at all: still from 100 to 130, and not from -130 to -100.
+  const bare = { "3D/hold.model": model(mesh, '<m:item objectid="1"/>') };
+  assert.deepEqual(await xs(bare), [230]);
+
+  // The mesh in a part of its own, a quarter turned inside its object: Y
+  // from 90 to 120 is X from -120 to -90, moved on to 80 to 110.
+  const turned = "0 1 0 -1 0 0 0 0 1 0 0 0";
+  const nested = {
+    "3D/hold.model": model(
+      `<m:object id="7"><m:components><m:component p:path="/3D/Objects/mesh.model" objectid="1" transform="${turned}"/></m:components></m:object>`,
+      '<m:item objectid="7" transform="1 0 0 0 1 0 0 0 1 200 0 0"/>',
+    ),
+    "3D/Objects/mesh.model": model(mesh),
+  };
+  assert.deepEqual(await xs(nested), [190 - 200]);
+
+  // One that does not print, parked off the bed, moves nothing that does.
+  const parked = {
+    "3D/hold.model": model(
+      mesh,
+      '<m:item objectid="1"/><m:item objectid="1" printable="0" transform="1 0 0 0 1 0 0 0 1 300 0 0"/>',
+    ),
+  };
+  assert.deepEqual(await xs(parked), [230, -70]);
+
+  // Objects that are missing, or hold each other, are turned over about
+  // their own placement.
+  for (const resources of [
+    "",
+    '<m:object id="1"><m:components><m:component objectid="1"/></m:components></m:object>',
+  ]) {
+    const odd = {
+      "3D/hold.model": model(
+        resources,
+        '<m:item objectid="1" transform="1 0 0 0 1 0 0 0 1 40 0 0"/>',
+      ),
+    };
+    assert.deepEqual(await xs(odd), [40]);
+  }
 });
 
 test("a part switched off for printing stays off in a mirrored 3MF", async () => {

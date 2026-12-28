@@ -308,7 +308,8 @@ def closed_body(vertices, faces) -> trimesh.Trimesh:
         raise ValueError(NOT_CLOSED)
     # Shapes pushed into each other in CAD and never joined become one. A
     # shell facing in is the wall of a hollow when it is inside the rest,
-    # and otherwise a shape saved inside out. Bubbles a scan left are filled.
+    # and otherwise a shape saved inside out. A scan's bubbles are
+    # filled, and crumbs beside the hold left out.
     parts = solid.decompose()
     if len(parts) > 1:
         bodies = [part for part in parts if part.volume() > 0]
@@ -323,6 +324,7 @@ def closed_body(vertices, faces) -> trimesh.Trimesh:
                 hollows.append(shape)
             else:
                 solid += shape
+        solid = custom_mounting.without_crumbs(solid)
         count = custom_mounting.pieces(solid)
         if count != 1:
             raise ValueError(
