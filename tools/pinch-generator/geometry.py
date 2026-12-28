@@ -566,13 +566,19 @@ def build(requested, quality="preview", body=CLASSIC):
         past = p.width * p.size / 100 - SCREW_SPAN
         count = 2 + max(0, math.ceil(past / SCREW_STEP))
         p = replace(p, screw_count=min(limits["screw_count"][1], count))
+    # The full count, and the last height it was tried at.
+    chosen, tried = p.screw_count, p.height
+    lofted = None
     holes = []
     # The body may grow for the hardware, but never past what the sliders
     # allow: the design carries the settings built, and a reopened design
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
     for _ in range(120):
-        solid, profile, region, widest, cap = loft(p, "preview")
+        # The count does not change the body: loft it once for each height.
+        if p.height != lofted:
+            solid, profile, region, widest, cap = loft(p, "preview")
+            lofted = p.height
         if not p.screws:
             break
         # A taller pinch has no wider top: a recess that cannot fit across
@@ -616,6 +622,14 @@ def build(requested, quality="preview", body=CLASSIC):
         # Even at the tallest, it gives up a screw before settling for a
         # crowded layout, so a reopened design, already that tall, chooses
         # the same count.
+        fits = holes and (not crowded or grown == p)
+        if fits and automatic and p.screw_count < chosen and p.height != tried:
+            # The body grew after giving up screws. At this height, count
+            # down from the full number again, as reopening the finished
+            # design does: it may have room for them now.
+            tried = p.height
+            p = replace(p, screw_count=chosen)
+            continue
         if holes and not crowded:
             p = replace(p, seat_depth=holes[0].seat)
             break

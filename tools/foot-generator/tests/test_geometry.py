@@ -1,3 +1,4 @@
+import os
 import random
 import sys
 import unittest
@@ -14,6 +15,11 @@ from parameters import CONTROLS, PRESETS, design_document, parse_parameters
 from tools.hold_mounting import FOOT_SEAT_FLOOR, automatic_seat, lowest_seat, seat_floors
 
 SHAPES = ("edge", "ball", "rock", "dish", "rectangle")
+# Push CI runs a fixed sample of the saved-design sweep; the nightly deep run
+# (.github/workflows/deep-tests.yml) sets HOLD_TESTS_DEEP=1 for more of it
+# and HOLD_TESTS_SEED for fresh seeds, printed in its log.
+DEEP = os.environ.get("HOLD_TESTS_DEEP") == "1"
+SEED = int(os.environ.get("HOLD_TESTS_SEED", "0"))
 
 
 def random_settings(rng):
@@ -152,13 +158,13 @@ class FootTests(unittest.TestCase):
         # The exported design carries the settings actually built, so
         # parsing it back and building again gives the same hold: links,
         # presets and settings files depend on it.
-        rng = random.Random(78)
+        rng = random.Random(78 + SEED)
         cases = [
             dict(
                 shape="dish", size=50, width=110, edge_depth=6, screw_count=3,
                 auto_screw_count=False,
             )
-        ] + [random_settings(rng) for _ in range(30)]
+        ] + [random_settings(rng) for _ in range(120 if DEEP else 30)]
         rebuilt = 0
         for values in cases:
             p = parse_parameters(values)

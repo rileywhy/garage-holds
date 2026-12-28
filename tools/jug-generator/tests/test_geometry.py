@@ -161,6 +161,38 @@ class GeometryTests(unittest.TestCase):
                 self.assertTrue(model.mesh.is_watertight)
                 self.assertGreater(model.mesh.volume, 0)
 
+    def test_designs_reopen_and_rebuild_the_same_hold(self):
+        # The exported design carries the settings actually built, so
+        # parsing it back and building again gives the same hold: settings
+        # files depend on it, at any size and with any hardware.
+        rng = random.Random(78 + SEED)
+        rebuilt = 0
+        for _ in range(40 if DEEP else 3):
+            values = random_settings(rng, CONTROLS)
+            with self.subTest(values=values):
+                try:
+                    model = build(parse_parameters(values))
+                except ValueError:
+                    continue
+                again = build(
+                    parse_parameters(design_document(model.parameters)["parameters"])
+                )
+                self.assertEqual(again.adjusted, {})
+                self.assertEqual(len(again.screws), len(model.screws))
+                np.testing.assert_allclose(
+                    np.reshape(again.screws + again.bolts, (-1, 2)),
+                    np.reshape(model.screws + model.bolts, (-1, 2)),
+                    atol=1e-6,
+                )
+                self.assertAlmostEqual(
+                    again.parameters.seat_depth, model.parameters.seat_depth
+                )
+                np.testing.assert_allclose(
+                    again.mesh.extents, model.mesh.extents, atol=1e-6
+                )
+                rebuilt += 1
+        self.assertGreater(rebuilt, 0)
+
     def test_shallow_jugs_with_wide_heads_fit_on_the_lower_seat_floor(self):
         for values, seat, span in SHALLOW_WIDE_HEAD_JUGS:
             for quality in ("preview", "export"):

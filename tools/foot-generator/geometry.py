@@ -308,6 +308,15 @@ def _seat_target(p):
     return automatic_seat(p.edge_depth * p.size / 100) if p.auto_seat else p.seat_depth
 
 
+def _with_chosen_count(p):
+    """The screw count chosen from the size: two from 50 mm across after
+    scale, one below. It follows the body as it grows for its hardware, so a
+    design that grew past 50 mm has the count it gets when reopened."""
+    if not p.auto_screw_count or p.bolt_mount:
+        return p
+    return replace(p, screw_count=2 if p.width * p.size / 100 >= 50 else 1)
+
+
 def build(requested, quality="preview"):
     if quality not in ("preview", "export"):
         raise ValueError("Unknown mesh quality.")
@@ -321,8 +330,7 @@ def build(requested, quality="preview"):
     )
     if p.shape != "edge":
         p = replace(p, body_height=requested.body_height)
-    if p.auto_screw_count and not p.bolt_mount:
-        p = replace(p, screw_count=2 if p.width * p.size / 100 >= 50 else 1)
+    p = _with_chosen_count(p)
     holes = []
     # An automatic seat comes down no lower than a foothold's floor before
     # the body grows; only once the body has grown as far as it will does
@@ -387,7 +395,7 @@ def build(requested, quality="preview"):
             raise ValueError(
                 "Hardware could not fit this body, even at the largest size the sliders allow. Use fewer holes or smaller recesses, or turn holes off."
             )
-        p = grown
+        p = _with_chosen_count(grown)
     else:
         raise ValueError("Hardware could not fit this body.")
     if quality == "export":
