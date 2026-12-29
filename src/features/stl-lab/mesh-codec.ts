@@ -1,6 +1,6 @@
 // A hold on its way to and from the drill: corners shared, then deflated,
 // because an STL repeats every corner and Vercel caps a request at 4.5 MB.
-// The layout is described in tools/screw_lab.py, the other end.
+// The layout is described in tools/stl_drill.py, the other end.
 import { BufferGeometry, Float32BufferAttribute } from "three";
 import { pipeBytes } from "@/lib/pipe-bytes";
 
@@ -9,7 +9,7 @@ export interface PackedMesh {
   indices: Uint32Array;
 }
 
-// What the function accepts (MAX_BODY in tools/screw_lab.py).
+// What the function accepts (MAX_BODY in tools/stl_drill.py).
 export const MAX_PACKED_BYTES = 4_300_000;
 
 // An STL's loose triangles as shared corners. Only identical corners are
