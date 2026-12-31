@@ -54,21 +54,67 @@ test("objects are orphaned when no row knows them and no upload can be in flight
 });
 
 // A stand-in for the admin client: every table read answers with the rows
-// given here, and every write succeeds. Enough to run the sweep's photo-size
-// pass without a database.
-function fakeAdmin(tables: Record<string, unknown[]>) {
+// given here, at most `cap` at a time in id order as the database does, and
+// every write succeeds. Enough to run the sweep without a database.
+function fakeAdmin(tables: Record<string, unknown[]>, cap = 1000) {
   const chain = (table: string) => {
-    const result = { data: tables[table] ?? [], error: null };
+    let rows = (tables[table] ?? []) as { id: string }[];
     const query: Record<string, unknown> = {
-      then: (resolve: (value: typeof result) => unknown) =>
-        Promise.resolve(result).then(resolve),
+      then: (resolve: (value: unknown) => unknown) =>
+        Promise.resolve({ data: rows.slice(0, cap), error: null }).then(
+          resolve,
+        ),
+      gt: (_: "id", after: string) => {
+        rows = rows
+          .filter((row) => row.id > after)
+          .sort((a, b) => (a.id < b.id ? -1 : 1));
+        return query;
+      },
     };
-    for (const method of ["select", "eq", "in", "delete", "update"])
+    for (const method of ["select", "eq", "in", "order", "delete", "update"])
       query[method] = () => query;
     return query;
   };
   return { from: chain } as unknown as Parameters<typeof sweep>[0];
 }
+
+test("files past the database's row limit are not taken for orphans", async () => {
+  const rows = (prefix: string) =>
+    Array.from({ length: 7 }, (_, index) => ({
+      id: `${prefix}${index}`,
+      object_key: `designs/d/${prefix}${index}.stl`,
+      kind: "model",
+      extension: "stl",
+      status: "ready",
+      name: "hold.stl",
+      bytes: 1,
+      preview_object_key: null,
+    }));
+  const files = rows("f");
+  const photos = rows("p");
+  const admin = fakeAdmin({ design_files: files, phone_photos: photos }, 3);
+  const deleted: string[] = [];
+  const report = await sweep(
+    admin,
+    {
+      listObjects: async (prefix) =>
+        prefix === OBJECT_KEY_PREFIX
+          ? [
+              ...[...files, ...photos].map((row) => row.object_key),
+              "designs/d/stale.stl",
+            ].map((key) => ({ key, lastModified: old }))
+          : [],
+      deleteObject: async (key) => {
+        deleted.push(key);
+      },
+      createPhotoSizes: async () => null,
+      createModelPreview: async () => null,
+    },
+    { now },
+  );
+  assert.deepEqual(deleted, ["designs/d/stale.stl"]);
+  assert.equal(report.orphanedObjects, 1);
+});
 
 test("a photo whose sizes cannot be made is counted and logged, not fatal", async () => {
   const admin = fakeAdmin({
@@ -76,12 +122,14 @@ test("a photo whose sizes cannot be made is counted and logged, not fatal", asyn
     phone_sessions: [],
     design_files: [
       {
+        id: "bad",
         object_key: "designs/d/bad.jpg",
         kind: "photo",
         extension: "jpg",
         status: "ready",
       },
       {
+        id: "good",
         object_key: "designs/d/good.jpg",
         kind: "photo",
         extension: "jpg",

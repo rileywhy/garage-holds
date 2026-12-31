@@ -120,6 +120,29 @@ export function orphanedObjects(
   );
 }
 
+const BEFORE_EVERY_ID = "00000000-0000-0000-0000-000000000000";
+
+// Every row of a query, a page at a time. The database answers with at most
+// max_rows (1,000) and does not say when it left some out, and to the sweep
+// an object whose row is missing is an orphan to delete. `page` returns the
+// rows after an id, in id order, so rows removed meanwhile skip nothing.
+async function everyRow<T extends { id: string }>(
+  what: string,
+  page: (after: string) => PromiseLike<{
+    data: T[] | null;
+    error: { message: string } | null;
+  }>,
+): Promise<T[]> {
+  const rows: T[] = [];
+  for (;;) {
+    const { data, error } = await page(rows.at(-1)?.id ?? BEFORE_EVERY_ID);
+    if (error || !data)
+      throw new Error(`Could not list ${what}: ${error?.message}`);
+    if (!data.length) return rows;
+    rows.push(...data);
+  }
+}
+
 export async function sweep(
   admin: SupabaseClient<Database>,
   store: ObjectStore,
@@ -175,21 +198,24 @@ export async function sweep(
       throw new Error(`Could not delete phone sessions: ${error.message}`);
   }
 
-  const [
-    { data: files, error: filesError },
-    { data: photos, error: photosError },
-  ] = await Promise.all([
+  // Photos before files: a phone photo gets its file row before its own row
+  // goes, so read in this order it is always seen in one or the other.
+  const photos = await everyRow("phone photos", (after) =>
+    admin
+      .from("phone_photos")
+      .select("id, object_key")
+      .gt("id", after)
+      .order("id"),
+  );
+  const files = await everyRow("files", (after) =>
     admin
       .from("design_files")
       .select(
         "id, object_key, kind, extension, status, name, bytes, preview_object_key",
-      ),
-    admin.from("phone_photos").select("object_key"),
-  ]);
-  if (filesError)
-    throw new Error(`Could not list files: ${filesError.message}`);
-  if (photosError)
-    throw new Error(`Could not list phone photos: ${photosError.message}`);
+      )
+      .gt("id", after)
+      .order("id"),
+  );
   // After a real pass the removed rows and objects are both gone; in a dry
   // run both remain, so their keys stay "known" and are not counted a second
   // time as orphans.
