@@ -118,8 +118,28 @@ test("on a jug the finger hooks the lip and its tip curls into the incut", () =>
   assert.ok(finger.pads >= 1);
 });
 
-test("the drawn finger has a nail and a crease at each joint", () => {
-  const shape = fingerShape(drape(edge));
-  assert.ok(shape.nail.length > 4);
-  assert.equal(shape.creases.length, 2);
+// Whether a point is inside a closed outline.
+function within(outline: Outline, [y, z]: [number, number]) {
+  let odd = false;
+  outline.forEach(([y1, z1], index) => {
+    const [y2, z2] = outline[(index + 1) % outline.length];
+    if (y1 > y !== y2 > y && z1 + ((z2 - z1) * (y - y1)) / (y2 - y1) < z)
+      odd = !odd;
+  });
+  return odd;
+}
+
+test("the X-ray has three bones, inside the flesh and apart at the joints", () => {
+  for (const hold of [edge, deep, jug]) {
+    const { body, bones } = fingerShape(drape(hold));
+    assert.equal(bones.length, 3);
+    bones.forEach(({ outline, marrow }, index) => {
+      assert.ok(marrow.every((point) => within(outline, point)));
+      // The last bone runs on into the hand.
+      if (index < 2) assert.ok(outline.every((point) => within(body, point)));
+      const next = bones[index + 1];
+      if (next)
+        assert.ok(!outline.some((point) => within(next.outline, point)));
+    });
+  }
 });

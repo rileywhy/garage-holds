@@ -23,8 +23,6 @@ const JOINT_BEND: [number, number][] = [
 ];
 const STEEPEST = 95;
 const SETTLE = 35;
-// How far the nail stands proud of the skin at its free edge.
-const NAIL = 1.8;
 // Material less than this far into the finger does not count as in the way,
 // and within this distance of its underside counts as touching it.
 const SLACK = 0.3;
@@ -263,85 +261,139 @@ export function drapeFinger(
   return { joints, angles, pads: Math.round(pads * 10) / 10 };
 }
 
+type Point = [number, number];
+
 export interface FingerShape {
-  // The skin, closed, tip first round the back and along the palm side.
-  body: [number, number][];
-  // The same without the cut at the base, for the outline stroke.
-  skin: [number, number][];
-  nail: [number, number][];
-  creases: [[number, number], [number, number]][];
+  // The flesh, closed: along the back from the base, round the tip, and
+  // back along the palm side.
+  body: Point[];
+  // The three bones, tip first, each with the marrow down its middle. The
+  // last runs on into the hand, past the end of the flesh.
+  bones: { outline: Point[]; marrow: Point[] }[];
 }
 
-// The outline of a draped finger: segments tapering from the tip, a rounded
-// fingertip, knuckles rounded on the back of each bent joint, a nail on the
-// back of the tip and a crease on the palm side at each joint.
+// Each bone's half thickness in millimetres at even steps from its tip end
+// to its hand end, seen from the side: the tuft of the last bone, then a
+// knuckle, a narrow shaft and a wider base. Estimates, like the pads.
+const BONES = [
+  [1.7, 2.1, 1.7, 1.8, 2.4, 3.5],
+  [3.4, 3.1, 2.5, 2.6, 3.1, 4.1],
+  [4.1, 3.6, 3, 3.1, 3.5, 4],
+];
+// The gap a joint leaves between two bones, how far short of the fingertip
+// the tuft stops, and how far the last bone runs on past the crease at the
+// base of the finger.
+const JOINT_GAP = 1.2;
+const TIP_GAP = 4;
+const INTO_HAND = 8;
+// The bones lie nearer the back of the finger than the pads.
+const BONE_HEIGHT = 0.56;
+// The marrow: how much of the bone's thickness, and which part of its
+// length.
+const MARROW = { share: 0.45, from: 0.2, to: 0.8 };
+
+// The outline of a draped finger and the bones in it, as an X-ray shows
+// them: segments tapering from the tip, a rounded fingertip, and knuckles
+// rounded on the back of each bent joint.
 export function fingerShape({ joints, angles }: DrapedFinger): FingerShape {
-  const along = ahead;
-  const [tipThick] = FINGER.thickness;
-  const radius = tipThick / 2;
+  const thick = FINGER.thickness;
+  const radius = thick[0] / 2;
   // Round the tip: a half circle from the back of the finger, past the
   // fingertip, to the pad.
-  const centre = up(along(joints[0], angles[0], radius), angles[0], radius);
-  const cap: [number, number][] = [];
+  const centre = up(ahead(joints[0], angles[0], radius), angles[0], radius);
+  const cap: Point[] = [];
   for (let step = 0; step <= 12; step += 1) {
     const turn = (Math.PI * step) / 12;
     const height = radius * Math.cos(turn);
     cap.push(
-      up(along(centre, angles[0], -radius * Math.sin(turn)), angles[0], height),
+      up(ahead(centre, angles[0], -radius * Math.sin(turn)), angles[0], height),
     );
   }
   // Along the back from the base to the tip, rounding each bent knuckle.
-  const back: [number, number][] = [];
-  for (let index = angles.length - 1; index >= 0; index -= 1) {
-    const thick = FINGER.thickness;
-    back.push(up(joints[index + 1], angles[index], thick[index + 1]));
-    if (index === 0) break;
+  const back: Point[] = [];
+  back.push(up(joints[3], angles[2], thick[3]));
+  for (let index = angles.length - 1; index > 0; index -= 1) {
     const bend = angles[index] - angles[index - 1];
+    if (bend < 0) {
+      // Bent back, the two sides meet in a corner instead.
+      const half = (bend * Math.PI) / 360;
+      const degrees = angles[index] - bend / 2;
+      back.push(up(joints[index], degrees, thick[index] / Math.cos(half)));
+      continue;
+    }
     const steps = Math.max(1, Math.ceil(Math.abs(bend) / 10));
     for (let step = 0; step <= steps; step += 1) {
       const degrees = angles[index] - (bend * step) / steps;
       back.push(up(joints[index], degrees, thick[index]));
     }
   }
-  const palm = joints.slice(1);
-  const skin = [...back, ...cap, ...palm];
-  // The nail: from the cuticle, a little proud of the skin, to a free edge
-  // just past the fingertip.
-  const nail: [number, number][] = [];
-  const nailLength = 12;
-  for (let step = 0; step <= 6; step += 1) {
-    const at = radius + ((nailLength - radius) * (6 - step)) / 6;
-    const lift = NAIL * Math.sin((Math.PI * step) / 12);
-    nail.push(up(along(joints[0], angles[0], at), angles[0], tipThick + lift));
-  }
-  for (let step = 0; step <= 4; step += 1) {
-    const turn = ((Math.PI / 2) * 0.6 * step) / 4;
-    nail.push(
-      up(
-        along(centre, angles[0], -(radius + NAIL) * Math.sin(turn)),
-        angles[0],
-        (radius + NAIL) * Math.cos(turn),
-      ),
-    );
-  }
-  for (let step = 4; step >= 0; step -= 1) {
-    const turn = ((Math.PI / 2) * 0.6 * step) / 4;
-    nail.push(
-      up(
-        along(centre, angles[0], -radius * Math.sin(turn)),
-        angles[0],
-        radius * Math.cos(turn),
-      ),
-    );
-  }
-  nail.push(up(along(joints[0], angles[0], nailLength), angles[0], tipThick));
-  const creases = angles.slice(1).map((degrees, index) => {
-    const joint = joints[index + 1];
-    const half = (degrees + angles[index]) / 2;
-    return [joint, up(joint, half, 3.5)] as [
-      [number, number],
-      [number, number],
-    ];
+
+  // Each joint turns about a point inside it, half way round its bend. The
+  // bone on the hand's side ends in a round knuckle centred there, and the
+  // next one's base rides round it, so they never meet however far it bends.
+  const hinges = joints.map((joint, index) => {
+    const before = angles[Math.max(0, index - 1)];
+    const after = angles[Math.min(angles.length - 1, index)];
+    return up(joint, (before + after) / 2, thick[index] * BONE_HEIGHT);
   });
-  return { body: skin, skin, nail, creases };
+  const bones = BONES.map((widths, index) => {
+    const next = BONES[index + 1];
+    return bone(
+      hinges[index],
+      hinges[index + 1],
+      widths,
+      index ? -widths[0] : TIP_GAP,
+      next ? next[0] + JOINT_GAP : -INTO_HAND,
+    );
+  });
+  return { body: [...back, ...cap, ...joints.slice(1)], bones };
+}
+
+// One bone between two hinges, stopping short of each by the gap given.
+function bone(
+  from: Point,
+  to: Point,
+  widths: number[],
+  gapFrom: number,
+  gapTo: number,
+) {
+  const span = Math.hypot(to[0] - from[0], to[1] - from[1]);
+  const degrees =
+    (Math.atan2(from[0] - to[0], to[1] - from[1]) * 180) / Math.PI;
+  const start = ahead(from, degrees, gapFrom);
+  const length = span - gapFrom - gapTo;
+  const halfWidth = (t: number) => {
+    const at = Math.min(t * (widths.length - 1), widths.length - 1.001);
+    const index = Math.floor(at);
+    const ease = (1 - Math.cos((at - index) * Math.PI)) / 2;
+    return widths[index] + (widths[index + 1] - widths[index]) * ease;
+  };
+  // Both sides of the stretch between two shares of the length, its ends
+  // rounded off over the millimetres given.
+  const stretch = (
+    [t1, t2]: [number, number],
+    share: number,
+    [roundFrom, roundTo]: [number, number],
+  ) => {
+    const upper: Point[] = [];
+    const lower: Point[] = [];
+    const reach = (t2 - t1) * length;
+    for (let step = 0; step <= 40; step += 1) {
+      // Closer together toward the ends, where it rounds off.
+      const along = ((1 - Math.cos((step / 40) * Math.PI)) / 2) * reach;
+      const end = Math.min(1, along / roundFrom, (reach - along) / roundTo);
+      const height =
+        halfWidth(t1 + along / length) *
+        share *
+        Math.sqrt(Math.max(0, 1 - (1 - end) ** 2));
+      const middle = ahead(start, degrees, t1 * length + along);
+      upper.push(up(middle, degrees, height));
+      lower.unshift(up(middle, degrees, -height));
+    }
+    return [...upper, ...lower];
+  };
+  return {
+    outline: stretch([0, 1], 1, [widths[0], 1.8]),
+    marrow: stretch([MARROW.from, MARROW.to], MARROW.share, [4, 4]),
+  };
 }

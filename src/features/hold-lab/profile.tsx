@@ -1,3 +1,4 @@
+import { useId } from "react";
 import { GENERATORS } from "@/features/labs/labs";
 import type { Kind, Parameters, Preview } from "./api";
 import {
@@ -66,18 +67,18 @@ function fingerOn(
   );
   const draped = drapeFinger(parts, placed);
   const shape = fingerShape(draped);
-  const points = [...shape.body, ...shape.nail];
   return {
     ...draped,
     shape,
     bounds: {
-      low: Math.min(...points.map(([y]) => y)),
-      high: Math.max(...points.map(([y]) => y)),
-      depth: Math.max(...points.map(([, z]) => z)),
+      low: Math.min(...shape.body.map(([y]) => y)),
+      high: Math.max(...shape.body.map(([y]) => y)),
+      depth: Math.max(...shape.body.map(([, z]) => z)),
     },
   };
 }
 
+// The finger as an X-ray: its bones showing pale through the flesh.
 function FingerDrawing({
   finger: { shape },
   px,
@@ -87,18 +88,28 @@ function FingerDrawing({
   px: (z: number) => number;
   py: (y: number) => number;
 }) {
-  const path = (points: [number, number][]) =>
-    points
-      .map(([y, z], index) => `${index ? "L" : "M"}${px(z)},${py(y)}`)
-      .join(" ");
+  const clip = useId();
+  const flesh = outline(shape.body, px, py);
   return (
     <g className="lab-profile-finger">
-      <path d={path(shape.body) + " Z"} className="lab-profile-skin" />
-      <path d={path(shape.skin)} />
-      <path d={path(shape.nail) + " Z"} className="lab-profile-nail" />
-      {shape.creases.map(([from, to], index) => (
-        <path key={index} d={path([from, to])} />
-      ))}
+      <clipPath id={clip}>
+        <path d={flesh} />
+      </clipPath>
+      <path d={flesh} className="lab-profile-flesh" />
+      <g clipPath={`url(#${clip})`}>
+        {shape.bones.map((bone, index) => (
+          <g key={index}>
+            <path
+              d={outline(bone.outline, px, py)}
+              className="lab-profile-bone"
+            />
+            <path
+              d={outline(bone.marrow, px, py)}
+              className="lab-profile-marrow"
+            />
+          </g>
+        ))}
+      </g>
     </g>
   );
 }
@@ -222,7 +233,7 @@ function caption(kind: Kind, p: Parameters) {
   if (kind === "jug" && p.shape === "handlebar")
     return `${mm(p.bar_thickness)} mm bar · ${mm(p.bar_clearance)} mm finger gap · ${mm(p.bar_span)} mm hand room`;
   if (kind === "jug")
-    return `${mm(p.edge_depth, 140)} mm reach · ${p.incut}° incut`;
+    return `${mm(p.edge_depth, 140)} mm reach · ${Number(Number(p.incut).toFixed(1))}° incut`;
   if (kind === "foot")
     return `${mm(p.edge_depth)} mm toe depth · ${p.incut}° bite`;
   if (kind === "pocket")
