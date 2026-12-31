@@ -13,10 +13,10 @@ import trimesh
 
 if __package__:
     from .crimp_engine import geometry as crimp
-    from .parameters import CONTROLS, parse_parameters
+    from .parameters import parse_parameters
 else:
     from crimp_engine import geometry as crimp
-    from parameters import CONTROLS, parse_parameters
+    from parameters import parse_parameters
 
 from tools.hold_mounting import (
     FOOT_SEAT_FLOOR,
@@ -298,10 +298,23 @@ class Model:
         )
 
 
+# How far a foothold may grow for its hardware, before scale.
+GROWTH = {"width": 110, "body_height": 240, "edge_depth": 45}
+
+
 def _seat_target(p):
     """The seat a foothold aims for: 40% of its scaled edge, or the seat
     set by hand."""
     return automatic_seat(p.edge_depth * p.size / 100) if p.auto_seat else p.seat_depth
+
+
+def _with_chosen_count(p):
+    """The screw count chosen from the size: two from 50 mm across after
+    scale, one below. It follows the body as it grows for its hardware, so a
+    design that grew past 50 mm has the count it gets when reopened."""
+    if not p.auto_screw_count or p.bolt_mount:
+        return p
+    return replace(p, screw_count=2 if p.width * p.size / 100 >= 50 else 1)
 
 
 def build(requested, quality="preview"):
@@ -317,8 +330,7 @@ def build(requested, quality="preview"):
     )
     if p.shape != "edge":
         p = replace(p, body_height=requested.body_height)
-    if p.auto_screw_count and not p.bolt_mount:
-        p = replace(p, screw_count=2 if p.width * p.size / 100 >= 50 else 1)
+    p = _with_chosen_count(p)
     holes = []
     # An automatic seat comes down no lower than a foothold's floor before
     # the body grows; only once the body has grown as far as it will does
@@ -329,7 +341,9 @@ def build(requested, quality="preview"):
     # allow: the design carries the settings built, and a reopened design
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
-    limits = {control["key"]: control["max"] for control in CONTROLS}
+    # Nor past GROWTH, however far the sliders go: a hold that grew to its
+    # cap must reopen as the same hold.
+    limits = {key: max(cap, getattr(p, key)) for key, cap in GROWTH.items()}
     for attempt in range(240):
         solid, profile, radius = body(p, "preview")
         if not p.screws:
@@ -381,7 +395,7 @@ def build(requested, quality="preview"):
             raise ValueError(
                 "Hardware could not fit this body, even at the largest size the sliders allow. Use fewer holes or smaller recesses, or turn holes off."
             )
-        p = grown
+        p = _with_chosen_count(grown)
     else:
         raise ValueError("Hardware could not fit this body.")
     if quality == "export":

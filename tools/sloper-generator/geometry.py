@@ -134,18 +134,21 @@ def _mesh(p, quality):
         vertices.extend(np.column_stack((x * p.width / 2, y * p.height / 2, depth)))
     back = len(vertices)
     vertices.append([0, 0, 0])
-    faces = []
-    for j in range(around):
-        next_j = (j + 1) % around
-        faces.append((0, 1 + j, 1 + next_j))
-        for i in range(radial_count - 1):
-            a, b = 1 + i * around + j, 1 + i * around + next_j
-            faces.extend(((a, a + around, b + around), (a, b + around, b)))
-        a, b = (
-            1 + (radial_count - 1) * around + j,
-            1 + (radial_count - 1) * around + next_j,
+    # Each spoke j: a triangle at the crown, two for every pair of rings,
+    # then one on the back.
+    j = np.arange(around)
+    after = (j + 1) % around
+    a = 1 + np.arange(radial_count - 1)[None, :] * around + j[:, None]
+    b = 1 + np.arange(radial_count - 1)[None, :] * around + after[:, None]
+    walls = np.stack((a, a + around, b + around, a, b + around, b), axis=-1)
+    last = 1 + (radial_count - 1) * around
+    faces = np.hstack(
+        (
+            np.column_stack((np.zeros(around, dtype=int), 1 + j, 1 + after)),
+            walls.reshape(around, -1),
+            np.column_stack((np.full(around, back), last + after, last + j)),
         )
-        faces.append((back, b, a))
+    ).reshape(-1, 3)
     vertices = np.asarray(vertices)
     lift = math.tan(math.radians(p.incut))
     vertices[:, 1] += vertices[:, 2] * lift
@@ -217,10 +220,15 @@ def _mounting(p, solid, relaxed=False):
     # to MANUAL_MIN_SEAT, when its requested height cannot fit.
     floors = seat_floors(target, auto=p.auto_seat)
     floor = floors[-1] if relaxed else floors[0]
+    if not len(candidates):
+        return [], target
+    sections = {}
     for seat in np.unique(np.append(np.arange(target, floor - 1e-9, -0.5), floor))[
         ::-1
     ]:
-        row = first_fitting_row(candidates, screw_room(p, solid, seat))
+        row = first_fitting_row(
+            candidates, screw_room(p, solid, seat, sections=sections)
+        )
         if row:
             return row, float(round(seat, 1))
     return [], target
@@ -241,6 +249,15 @@ def build(requested: Parameters, quality="preview") -> Model:
     scale = parsed.size / 100
     max_width, max_height = MAX_WIDTH * scale, MAX_HEIGHT * scale
     max_projection = MAX_PROJECTION * scale
+    if p.screws and not p.bolt_mount and not p.auto_spacing:
+        # Growing the body cannot make room for recesses that overlap, nor
+        # for a span wider than the widest body: bring either to the nearest
+        # span this body's slider offers instead of searching and failing.
+        least = (p.head_diameter + 1.5) * (p.screw_count - 1)
+        room = p.head_diameter + 4.0
+        if p.screw_spacing > max_width - room:
+            p = replace(p, screw_spacing=max(6.0, p.width - room))
+        p = replace(p, screw_spacing=max(p.screw_spacing, least))
     # Mounting uses preview geometry at both qualities, so hole layout and
     # adjusted settings never change just because the user exports an STL.
     # Allow enough growth steps to reach the full supported size range.

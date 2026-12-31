@@ -5,6 +5,7 @@ import {
   hasPinchSettings,
   labSettingsHref,
   linkSearch,
+  openingShape,
   parseLinkValue,
   presetNamed,
   readLink,
@@ -16,6 +17,7 @@ import {
   holesFromLink,
   holesToLink,
 } from "../src/features/custom-shape-lab/link";
+import { GENERATOR_LABS } from "../src/features/labs/labs";
 import { emptyDocument, stroke } from "../src/features/custom-shape-lab/mask";
 
 test("saved classic pinch defaults stay distinct from the Round Pinch entrance", () => {
@@ -24,7 +26,6 @@ test("saved classic pinch defaults stay distinct from the Round Pinch entrance",
     labSettingsHref("/make/pinch", "?width=60"),
     "/make/pinch?width=60",
   );
-  assert.equal(labSettingsHref("/make/roundpinch", ""), "/make/roundpinch");
   const fixture = JSON.parse(
     readFileSync(
       new URL("./fixtures/lab-defaults.json", import.meta.url),
@@ -220,4 +221,70 @@ test("the address is only rewritten while the lab's own page is showing", () => 
   } finally {
     delete (globalThis as { window?: unknown }).window;
   }
+});
+
+test("a shape saved at its lab's exact defaults opens as itself", () => {
+  // Saved with an empty query, before or after the lab got an opening
+  // preset: the bare page would show the preset instead.
+  const defaults = { width: 158, end_wrap: 115, size: 100 };
+  const presets = { "Bucket jug": { width: 134, end_wrap: 25, size: 100 } };
+  const saved = linkSearch(defaults, defaults);
+  assert.equal(saved, "");
+  for (const { slug } of GENERATOR_LABS) {
+    if (slug === "pinch") continue;
+    const href = labSettingsHref(`/make/${slug}`, saved);
+    assert.equal(href, `/make/${slug}?size=100`);
+    // The lab and the STL Lab both read the link's query this way.
+    const { search } = new URL(href, "https://garageholds.com");
+    assert.deepEqual(readLink(search, defaults, presets), {
+      parameters: defaults,
+      preset: null,
+    });
+  }
+  assert.equal(
+    labSettingsHref("/make/jug", "?end_wrap=60"),
+    "/make/jug?end_wrap=60",
+  );
+  assert.equal(labSettingsHref("/make/custom-shape", ""), "/make/custom-shape");
+});
+
+test("a lab that opens on a preset keeps every link written against its defaults", () => {
+  const defaults = { width: 158, end_wrap: 115 };
+  const presets = {
+    "Bucket jug": { width: 134, end_wrap: 25 },
+    "Board jug": defaults,
+  };
+  const schema = { defaults, presets, start: "Bucket jug" };
+  const opening = openingShape(schema);
+  assert.deepEqual(opening, {
+    name: "Bucket jug",
+    parameters: presets["Bucket jug"],
+  });
+  const search = (p: typeof defaults) =>
+    linkSearch(p, defaults, presets, opening.parameters);
+  // The bare address is the opening shape; the old default has its name.
+  assert.equal(search(presets["Bucket jug"]), "");
+  assert.equal(search(defaults), "?preset=Board+jug");
+  // An old link, and an old saved preset, still fill in from the defaults.
+  assert.deepEqual(readLink("?width=140", defaults, presets)?.parameters, {
+    width: 140,
+    end_wrap: 115,
+  });
+  assert.equal(linkSearch(defaults, defaults), "");
+  // Edits to the opening shape survive the round trip.
+  const edited = { width: 134, end_wrap: 30 };
+  assert.deepEqual(
+    readLink(search(edited), defaults, presets)?.parameters,
+    edited,
+  );
+  // The old default needs no preset of its own to have a link.
+  const unnamed = linkSearch(defaults, defaults, {}, opening.parameters);
+  assert.equal(unnamed, "?width=158");
+  assert.deepEqual(readLink(unnamed, defaults)?.parameters, defaults);
+  // Without a start, or with one that is gone, a lab opens on its defaults.
+  for (const start of [undefined, "Gone"])
+    assert.deepEqual(
+      openingShape({ defaults, presets, start }).parameters,
+      defaults,
+    );
 });

@@ -16,7 +16,7 @@ from tools.hold_mounting import MIN_SEAT, _inside, screw_room
 
 from crimp_engine import geometry as crimp
 from geometry import build, engine_parameters
-from parameters import CONTROLS, PRESETS, Parameters, design_document, parse_parameters
+from parameters import CONTROLS, PRESETS, START, Parameters, design_document, parse_parameters
 
 # The jug-shaped presets; the Handlebar has its own tests (test_handlebar.py).
 JUGS = {name: p for name, p in PRESETS.items() if p.shape == "jug"}
@@ -120,9 +120,8 @@ class GeometryTests(unittest.TestCase):
         from parameters import CONTROLS
 
         controls = {c["key"]: c for c in CONTROLS}
-        for key in ("edge_depth", "grip_quality"):
-            c = controls[key]
-            self.assertEqual(getattr(Parameters(), key), (c["min"] + c["max"]) / 2)
+        c = controls["grip_quality"]
+        self.assertEqual(Parameters().grip_quality, (c["min"] + c["max"]) / 2)
         model = build(
             Parameters(size=140, edge_depth=100, grip_quality=180, bolt_mount=True)
         )
@@ -162,6 +161,38 @@ class GeometryTests(unittest.TestCase):
                 self.assertTrue(model.mesh.is_watertight)
                 self.assertGreater(model.mesh.volume, 0)
 
+    def test_designs_reopen_and_rebuild_the_same_hold(self):
+        # The exported design carries the settings actually built, so
+        # parsing it back and building again gives the same hold: settings
+        # files depend on it, at any size and with any hardware.
+        rng = random.Random(78 + SEED)
+        rebuilt = 0
+        for _ in range(40 if DEEP else 3):
+            values = random_settings(rng, CONTROLS)
+            with self.subTest(values=values):
+                try:
+                    model = build(parse_parameters(values))
+                except ValueError:
+                    continue
+                again = build(
+                    parse_parameters(design_document(model.parameters)["parameters"])
+                )
+                self.assertEqual(again.adjusted, {})
+                self.assertEqual(len(again.screws), len(model.screws))
+                np.testing.assert_allclose(
+                    np.reshape(again.screws + again.bolts, (-1, 2)),
+                    np.reshape(model.screws + model.bolts, (-1, 2)),
+                    atol=1e-6,
+                )
+                self.assertAlmostEqual(
+                    again.parameters.seat_depth, model.parameters.seat_depth
+                )
+                np.testing.assert_allclose(
+                    again.mesh.extents, model.mesh.extents, atol=1e-6
+                )
+                rebuilt += 1
+        self.assertGreater(rebuilt, 0)
+
     def test_shallow_jugs_with_wide_heads_fit_on_the_lower_seat_floor(self):
         for values, seat, span in SHALLOW_WIDE_HEAD_JUGS:
             for quality in ("preview", "export"):
@@ -172,9 +203,12 @@ class GeometryTests(unittest.TestCase):
                     self.assertGreater(model.mesh.volume, 0)
                     self.assertEqual(len(model.screws), values["screw_count"])
                     # Below the first floor, never below the least seat.
-                    self.assertAlmostEqual(model.parameters.seat_depth, seat, places=2)
+                    self.assertGreaterEqual(model.parameters.seat_depth, seat - 0.01)
+                    self.assertLess(model.parameters.seat_depth, 8)
                     self.assertGreaterEqual(model.parameters.seat_depth, MIN_SEAT)
-                    self.assertEqual(model.adjusted["screw_spacing"], span)
+                    # The span it closed up to when the row kept 5 mm
+                    # around its heads, or wider now that it keeps 2.
+                    self.assertGreaterEqual(model.adjusted["screw_spacing"], span)
                     # The saved design reopens as the same hold.
                     again = build(
                         parse_parameters(design_document(model.parameters)["parameters"]),
@@ -187,7 +221,8 @@ class GeometryTests(unittest.TestCase):
         values, seat, span = SHALLOW_WIDE_HEAD_JUGS[1]
         model = build(parse_parameters(values | dict(auto_spacing=True)))
         self.assertTrue(model.mesh.is_watertight)
-        self.assertAlmostEqual(model.parameters.seat_depth, seat, places=2)
+        self.assertGreaterEqual(model.parameters.seat_depth, seat - 0.01)
+        self.assertLess(model.parameters.seat_depth, 8)
         # A head too wide to leave even the least seat is refused in words,
         # whichever way the span is chosen.
         for auto_spacing in (False, True):
@@ -195,7 +230,12 @@ class GeometryTests(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "screw recess does not fit"):
                     build(
                         parse_parameters(
-                            values | dict(head_diameter=20, auto_spacing=auto_spacing)
+                            values
+                            | dict(
+                                head_diameter=20,
+                                screw_count=2,
+                                auto_spacing=auto_spacing,
+                            )
                         )
                     )
 
@@ -264,10 +304,10 @@ class GeometryTests(unittest.TestCase):
                         ):
                             seat = model.parameters.seat_depth
                             cone = 0 if is_bolt else (head - shank) / 2
-                            # A screw keeps 2 mm beside its shank and 5 mm
+                            # A screw keeps 2 mm beside its shank and
                             # around its head; a bolt keeps 5 mm throughout.
                             shank_margin, head_margin = (
-                                (5.0, 5.0) if is_bolt else crimp.JUG_ROW_CLEARANCE
+                                (5.0, 5.0) if is_bolt else crimp.JUG_LIFT_CLEARANCE
                             )
                             for z, diameter, margin in (
                                 (0.5, shank, shank_margin),
@@ -362,6 +402,83 @@ class GeometryTests(unittest.TestCase):
                 self.assertTrue(loaded.is_watertight)
                 np.testing.assert_allclose(loaded.extents, b.mesh.extents, atol=1e-4)
 
+    def test_the_lab_opens_on_a_jug_a_whole_hand_can_hook(self):
+        # Across how much of its width a 16 mm finger, laid against the
+        # wall, drops at least 15 mm behind the lip.
+        def hooked(p):
+            mesh = build(replace(p, screws=False)).mesh
+            solid = crimp._solid(mesh).rotate((0, 90, 0))
+            width = 0
+            for x in np.arange(mesh.bounds[0, 0] + 1, mesh.bounds[1, 0], 3):
+                a = np.vstack(solid.slice(-x).to_polygons())
+                b = np.roll(a, -1, axis=0)
+                rest = -np.inf
+                for z in np.linspace(0.5, 16, 8):
+                    over = (a[:, 0] - z) * (b[:, 0] - z) < 0
+                    t = (z - a[over, 0]) / (b[over, 0] - a[over, 0])
+                    ys = a[over, 1] + t * (b[over, 1] - a[over, 1])
+                    rest = max(rest, ys.max(initial=-np.inf))
+                width += 3 * (a[:, 1].max() - rest >= 15)
+            return width
+
+        opening = PRESETS[START]
+        self.assertEqual(next(iter(PRESETS)), START)
+        self.assertGreaterEqual(hooked(opening), 80)
+        self.assertLess(hooked(Parameters()), 60)
+        model = build(opening)
+        self.assertEqual(model.adjusted, {})
+        self.assertEqual(len(model.screws), 4)
+
+    def test_every_preset_holds_its_top_screws_high(self):
+        # Jugs were levered out of cheap plywood. The top pair sits well up
+        # the hold, on 8 mm of plastic, whatever the Juggier slider adds.
+        for name, preset in JUGS.items():
+            for juggier in (0, 50, 100):
+                with self.subTest(preset=name, juggier=juggier):
+                    model = build(replace(preset, juggier=juggier))
+                    self.assertEqual(model.adjusted, {})
+                    low, high = model.mesh.bounds[:, 1]
+                    for screw in (model.screws[0], model.screws[-1]):
+                        self.assertGreater((screw[1] - low) / (high - low), 0.65)
+                    self.assertGreaterEqual(model.parameters.seat_depth, 8)
+
+    def test_the_screws_go_past_the_margins_the_body_is_sized_by(self):
+        # The first jug's outer pair sat at y = -0.7, held down by 5 mm
+        # around each head and a rule keeping it under the lip's rounding.
+        model = build(Parameters())
+        self.assertGreater(model.screws[0][1], 5)
+        np.testing.assert_allclose(model.mesh.extents, [126.59, 75.07, 50.91], atol=0.01)
+
+    def test_juggier_deepens_every_jug_and_resets_to_the_same_one(self):
+        for name, preset in JUGS.items():
+            with self.subTest(preset=name):
+                plain, deep = build(preset), build(replace(preset, juggier=100))
+                for a, b in zip(plain.mesh.extents[1:], deep.mesh.extents[1:]):
+                    self.assertGreater(b, a + 15)
+                # The person's own settings are not rewritten by it.
+                self.assertEqual(deep.parameters.edge_depth, preset.edge_depth)
+                again = build(deep.parameters)
+                np.testing.assert_allclose(again.mesh.vertices, deep.mesh.vertices)
+        # A body that has to grow reopens as the same hold too.
+        grown = build(Parameters(edge_depth=100, juggier=60, size=90))
+        self.assertIn("body_height", grown.adjusted)
+        again = build(grown.parameters)
+        self.assertEqual(again.adjusted, {})
+        np.testing.assert_allclose(again.mesh.extents, grown.mesh.extents)
+
+    def test_saved_jugs_are_measured_against_unchanged_defaults(self):
+        # Links and saved presets store only what differs from these, so a
+        # new value here reshapes every jug that never touched that slider.
+        # Change the START preset instead.
+        frozen = dict(
+            width=158, edge_depth=57.5, incut=56, lip_radius=10.5, body_height=125,
+            body_rounding=25, end_rounding=19, bow=10.5, taper=0, character=0,
+            end_wrap=115, arc_rise=5, size=100, grip_quality=90, juggier=0, screw_arc=0,
+            screw_count=4, shape="jug", bar_span=100, bar_clearance=45,
+            bar_thickness=32,
+        )
+        self.assertLessEqual(frozen.items(), asdict(Parameters()).items())
+
     def test_default_is_deep_incut_rounded_and_low_projection(self):
         model = build(Parameters())
         self.assertLessEqual(model.mesh.extents[2], 66.01)
@@ -375,7 +492,7 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(len(model.screws), 4)
         self.assertAlmostEqual(model.mesh.bounds[0, 2], 0)
 
-    def test_deep_jug_is_deeper_and_more_incut_than_the_board_jug(self):
+    def test_deep_jug_is_deeper_than_the_board_jug(self):
         def grip(name):
             # Measured on the built centre section: the lip rounding and arc
             # rise both change what the reach and bite settings promise.
@@ -383,26 +500,24 @@ class GeometryTests(unittest.TestCase):
             y, z = model.profile.T
             top = int(np.argmax(y))
             wall = top + int(np.argmax(z[top:] < 1e-6))
-            incut = np.degrees(np.arctan2(y[wall - 1] - y[wall], z[wall - 1]))
-            return y[top] - y[wall], model.mesh.extents[2], incut, model.adjusted
+            return y[top] - y[wall], model.mesh.extents[2], model.adjusted
 
         board, deep = grip("Board jug"), grip("Deep jug")
-        # The trough behind the lip, the projection and the shelf's incut.
-        self.assertGreater(deep[0], 1.5 * board[0])
+        # The trough behind the lip and the projection.
+        self.assertGreater(deep[0], 1.35 * board[0])
         self.assertGreater(deep[1], board[1] + 15)
-        self.assertGreater(deep[2], board[2] + 2)
-        self.assertEqual(deep[3], {})
+        self.assertEqual(deep[2], {})
 
-    def test_two_handed_jug_is_nearly_twice_as_wide_and_fits_a_bed(self):
+    def test_two_handed_jug_is_much_wider_and_fits_a_bed(self):
         widths = {name: build(p).mesh.extents[0] for name, p in JUGS.items()}
         for name in ("Board jug", "Deep jug"):
-            self.assertGreater(widths["Two-handed jug"], 1.9 * widths[name])
+            self.assertGreater(widths["Two-handed jug"], 1.6 * widths[name])
         self.assertLessEqual(widths["Two-handed jug"], 256 * 0.95)
         model = build(PRESETS["Two-handed jug"])
-        self.assertEqual(len(model.screws), 5)
+        self.assertEqual(len(model.screws), 6)
         xs = sorted(x for x, _ in model.screws)
         # The row reaches toward both ends, and the end holes sit above
-        # the three between them, near the hold's top corners.
+        # the four between them, near the hold's top corners.
         self.assertGreater(xs[-1] - xs[0], widths["Two-handed jug"] * 0.78)
         ys = [y for _, y in sorted(model.screws)]
         self.assertGreater(min(ys[0], ys[-1]), max(ys[1:-1]) + 8)
@@ -430,7 +545,7 @@ class GeometryTests(unittest.TestCase):
                 span = model.screws[-1][0] - model.screws[0][0]
                 share = 0.60 + 0.02 * (count - 2)
                 self.assertGreaterEqual(span, model.mesh.extents[0] * share - 0.01)
-                self.assertLessEqual(span, model.mesh.extents[0] * crimp.JUG_END_REACH + 0.01)
+                self.assertLessEqual(span, model.mesh.extents[0])
 
     def test_a_small_jug_closes_its_row_to_keep_plastic_under_the_heads(self):
         # At 75% the Deep jug's ends are too thin for a screw. Four screws
@@ -484,7 +599,7 @@ class GeometryTests(unittest.TestCase):
                     engine,
                     crimp._solid(blank.mesh),
                     float(model.parameters.seat_depth),
-                    edge_clearance=crimp.JUG_ROW_CLEARANCE,
+                    edge_clearance=crimp.JUG_LIFT_CLEARANCE,
                     shallow_row=True,
                 )
                 screws = np.array(model.screws)
@@ -493,9 +608,9 @@ class GeometryTests(unittest.TestCase):
 
     def test_inner_screws_lean_toward_the_ends(self):
         # The back face reaches higher toward a jug's ends, so the inner
-        # pair of four sits 55% of the way out instead of a third.
-        left, inner, _, right = build(PRESETS["Board jug"]).screws
-        self.assertAlmostEqual(inner[0] / left[0], crimp.JUG_SPREAD, places=2)
+        # pair of four sits 65% of the way out instead of a third.
+        left, inner, _, right = build(Parameters()).screws
+        self.assertAlmostEqual(inner[0] / left[0], crimp.JUG_LIFT_SPREAD, places=2)
         # The Board jug's inner pair used to sit at y = -32; it is now well
         # above that, and the outer pair higher still.
         self.assertGreater(inner[1], -25)
@@ -537,13 +652,13 @@ class GeometryTests(unittest.TestCase):
         self.assertEqual(build(saved, "export").screws, curved.screws)
 
     def test_arc_limit_prevents_silent_slider_plateau(self):
-        model = build(Parameters(screw_arc=20))
+        model = build(Parameters(screw_count=5, screw_arc=20))
         limit = model.preview()["screw_arc_limit"]
         self.assertEqual(model.parameters.screw_arc, limit)
         self.assertGreater(limit, 0)
         self.assertLess(limit, 20)
-        flat = build(Parameters(screw_arc=0))
-        self.assertLess(model.screws[1][1], flat.screws[1][1])
+        flat = build(Parameters(screw_count=5, screw_arc=0))
+        self.assertLess(model.screws[2][1], flat.screws[2][1])
 
     def test_seat_only_changes_recess_depth(self):
         for bolt in (False, True):

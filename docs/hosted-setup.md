@@ -483,6 +483,13 @@ function bodies at 4.5 MB, so the bytes never pass through the call: the
 app sends a signed GET URL for the original and a signed PUT URL for the
 copy, and the function downloads, simplifies and uploads.
 
+A 3MF's copy shows what prints: parts the file or its slicer settings
+switch off, modifiers, negative parts and support blockers are left out. A
+3MF past the limits at the top of `tools/mesh-preview/decimate.py` is
+refused with a 400 and gets no copy; its upload, page and download work as
+usual. The limits keep the function inside its 1 GB, and its tests measure
+the largest files they let through.
+
 `PREVIEW_SECRET` is a long random string the app sends as a bearer token
 and the function checks, so nobody else can point it at a URL. Set it in
 the Vercel project's environment variables (Production and Preview); both

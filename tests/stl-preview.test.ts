@@ -14,6 +14,7 @@ import { prepareStlGeometry } from "../src/features/holds/stl-geometry";
 import { holdGeometry } from "../src/features/holds/stl-scene";
 import {
   getStlViewFrame,
+  uprightFrame,
   getStlViewDirection,
   fitStlCamera,
 } from "../src/features/holds/stl-orientation";
@@ -221,5 +222,37 @@ test("the viewer stands an STL on its mounting face at the file's own size", () 
   } finally {
     geometry.dispose();
     reference.dispose();
+  }
+});
+
+test("a hold laid upright keeps the way up its file has", () => {
+  const cases: [up: number[], across: number[], depth: number[]][] = [
+    // On its back or its front: the file's Y stays up.
+    [
+      [0, 0, 1],
+      [1, 0, 0],
+      [0, 1, 0],
+    ],
+    [
+      [0, 0, -1],
+      [-1, 0, 0],
+      [0, 1, 0],
+    ],
+    // Standing, whichever way it faces: the file's Z stays up.
+    [
+      [0, -1, 0],
+      [1, 0, 0],
+      [0, 0, 1],
+    ],
+    [
+      [1, 0, 0],
+      [0, 1, 0],
+      [0, 0, 1],
+    ],
+  ];
+  for (const [up, across, depth] of cases) {
+    const frame = uprightFrame({ up: new Vector3(...up) });
+    assert.ok(frame.across.distanceTo(new Vector3(...across)) < 1e-9);
+    assert.ok(frame.depth.distanceTo(new Vector3(...depth)) < 1e-9);
   }
 });

@@ -20,7 +20,7 @@ returns are the Pinch Lab's (its build), given this body.
 
 import importlib
 import math
-from dataclasses import replace
+from dataclasses import asdict, replace
 from types import SimpleNamespace
 
 import numpy as np
@@ -258,6 +258,13 @@ def fit(requested):
     )
 
 
+def caps(p):
+    """The top rise takes at most RISE_SHARE of the depth: past that its
+    slider would move and the pinch would not."""
+    most = math.floor(RISE_SHARE * p.depth * 2 + 1e-9) / 2
+    return {"top_rise": most} if most < LIMITS["top_rise"][1] else {}
+
+
 def screw_targets(p, proxy, count):
     """Screws in a line up the middle of the pinch, following its bend: one
     in the middle, or evenly from one end of the line to the other, the
@@ -282,8 +289,30 @@ BODY = SimpleNamespace(
     targets=screw_targets,
     limits=LIMITS,
     rounding="rounding",
+    # Kept apart from the height slider's end: a pinch that grew this tall
+    # must reopen as the same pinch if the slider's range changes.
+    tallest=200,
+    caps=caps,
 )
+# How far a pinch too narrow for its recesses may widen for them, before
+# scale.
+WIDEN = 15
 
 
 def build(requested, quality="preview"):
-    return pinch.build(requested, quality, BODY)
+    """The pinch, a little wider when its span cannot take the recesses, and
+    reported so, as the other labs grow a body for its hardware."""
+    requested = parse_parameters(asdict(requested))
+    for extra in range(WIDEN + 1):
+        wider = replace(
+            requested, width=min(LIMITS["width"][1], requested.width + extra)
+        )
+        try:
+            model = pinch.build(wider, quality, BODY)
+        except pinch.TooNarrow:
+            if extra == WIDEN:
+                raise
+            continue
+        if extra:
+            model.adjusted["width"] = wider.width
+        return model

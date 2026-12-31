@@ -29,8 +29,15 @@ export function LabCarousel() {
   useEffect(() => {
     const viewport = track.current;
     if (!viewport) return;
+    const left = active * viewport.clientWidth;
+    // Some browsers have no scrollTo on elements. An error here would take
+    // the whole homepage down, so they jump to the slide instead.
+    if (typeof viewport.scrollTo !== "function") {
+      viewport.scrollLeft = left;
+      return;
+    }
     viewport.scrollTo({
-      left: active * viewport.clientWidth,
+      left,
       behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches
         ? "instant"
         : "smooth",

@@ -29,8 +29,8 @@ export default function OrcaTexturesPage() {
           <h2>Import a texture PNG</h2>
           <ol>
             <li>
-              Open <Link href="/make/texture">Texture Lab</Link>, pick a
-              pattern, and choose <strong>Download PNG for Orca</strong>.
+              Open <Link href="/make/texture">STL Lab</Link>, pick a pattern
+              under Texture, and choose <strong>Download PNG for Orca</strong>.
             </li>
             <li>
               Open your hold STL in OrcaSlicer. In <strong>Prepare</strong>,

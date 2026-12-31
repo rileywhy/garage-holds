@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { Viewer, ViewName } from "@/features/model-viewer/viewer";
+import { mirrorGeometry } from "./mirror";
 import { fetchModel } from "./model-fetch";
 import { freshPreviewUrl } from "./preview-actions";
 import { MAX_STL_PREVIEW_BYTES } from "./stl-limits";
@@ -15,6 +16,8 @@ export type ModelSource =
 
 export interface ModelViewerOptions {
   orientation: Orientation;
+  // Show the model left for right (see mirror.ts).
+  mirrored?: boolean;
   color: string;
   // The view and turntable to start with; later changes go through the
   // viewer itself.
@@ -62,8 +65,9 @@ export function useModelViewer(
         ]);
       if (data.byteLength > MAX_STL_PREVIEW_BYTES)
         throw new Error("This STL is too large for a browsing preview.");
-      const { orientation, color, view, turning } = latest.current;
+      const { orientation, mirrored, color, view, turning } = latest.current;
       const geometry = holdGeometry(data, orientation);
+      if (mirrored) mirrorGeometry(geometry);
       if (!active) {
         geometry.dispose();
         return;
@@ -96,18 +100,19 @@ export function useModelViewer(
     };
   }, [container, key, url, file]);
 
-  // A new orientation turns the loaded model in place; the camera stays
-  // where the user left it so the change is easy to read.
-  const { orientation } = options;
+  // A new orientation or mirroring changes the loaded model in place; the
+  // camera stays where the user left it so the change is easy to read.
+  const { orientation, mirrored = false } = options;
   useEffect(() => {
     const current = viewer.current;
     const data = bytes.current;
     if (!current || !data) return;
     import("./stl-scene").then(({ holdGeometry }) => {
-      if (viewer.current === current)
-        current.setGeometry(holdGeometry(data, orientation));
+      if (viewer.current !== current) return;
+      const geometry = holdGeometry(data, orientation);
+      current.setGeometry(mirrored ? mirrorGeometry(geometry) : geometry);
     });
-  }, [orientation]);
+  }, [orientation, mirrored]);
 
   return {
     viewer,

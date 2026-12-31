@@ -220,3 +220,14 @@ export function rotateHeightMap(
     }
   return { size, pixels };
 }
+
+// The tile left for right. Column 0 stays put, so the mirrored tile read at
+// -u is exactly the first one read at u.
+export function flipHeightMap({ size, pixels }: HeightMap): HeightMap {
+  const flipped = new Uint8Array(pixels.length);
+  for (let row = 0; row < size; row++)
+    for (let column = 0; column < size; column++)
+      flipped[row * size + column] =
+        pixels[row * size + ((size - column) % size)];
+  return { size, pixels: flipped };
+}

@@ -26,18 +26,23 @@ DEFAULT_MOUNTING = {
     "crimp": (11, [(-30, -0.96), (0, -0.96), (30, -0.96)]),
     "foot": (6.5, [(-7.180071, 1.272811), (7.180071, 1.272811)]),
     "jug": (
-        8.5,
+        8.0,
         [
-            (-43.507788, -0.728222),
-            (-23.929283, -18.506891),
-            (23.929283, -18.506891),
-            (43.507788, -0.728222),
+            (-48.507788, 5.619435),
+            (-31.530062, -12.597464),
+            (31.530062, -12.597464),
+            (48.507788, 5.619435),
         ],
     ),
     "pinch": (19, [(0, -17.872640), (0, 0), (0, 17.872640)]),
     "pocket": (
-        20,
-        [(-22.875808, 33.273903), (22.875808, 33.273903), (0, -39.512760)],
+        9.5,
+        [
+            (-31.809742, 28.253911),
+            (31.809742, 28.253911),
+            (-31.809742, -28.253911),
+            (31.809742, -28.253911),
+        ],
     ),
     "round-pinch": (19, [(0, -20.9), (0, 0), (0, 20.9)]),
     "sloper": (20, [(0, -36.975), (41.439316, 18.4875), (-41.439316, 18.4875)]),
@@ -68,6 +73,15 @@ class LabMounting(unittest.TestCase):
         self.assertAlmostEqual(bore, radius, delta=0.025)
         self.assertTrue(neighbors)
         self.assertGreaterEqual(neighbors[0] - radius, margin - 0.04)
+
+    def test_every_lab_defaults_to_full_size(self):
+        # A shape saved at its lab's exact defaults is linked as ?size=100
+        # (labSettingsHref), which must therefore change nothing.
+        for lab in DEFAULT_MOUNTING:
+            if lab == "custom-shape":
+                continue
+            contract = importlib.import_module(f"tools.{lab}-generator.parameters")
+            self.assertEqual(contract.schema()["defaults"]["size"], 100, lab)
 
     def test_defaults_keep_seat_depth_and_positions_with_shared_screw_margin(self):
         tools = Path(__file__).resolve().parents[1]

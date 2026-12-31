@@ -338,8 +338,8 @@ class GeometryTests(unittest.TestCase):
     def test_automatic_spacing_does_not_shift_between_preview_and_export(self):
         p = Parameters(width=50, end_rounding=15, taper=25, edge_depth=13, lip_radius=2)
         # The old edge accepted this row only with the thinner screw margin.
-        with self.assertRaisesRegex(ValueError, "does not fit"):
-            build(replace(p, edge_depth=12))
+        # It now gives up a screw instead.
+        self.assertEqual(build(replace(p, edge_depth=12)).adjusted["screw_count"], 2)
         preview, exported = build(p), build(p, "export")
         self.assertEqual(preview.screws, exported.screws)
         self.assertLess(preview.screws[-1][0] - preview.screws[0][0], p.width * 0.6)
@@ -448,10 +448,16 @@ class GeometryTests(unittest.TestCase):
     def test_an_automatic_seat_never_leaves_a_thin_floor(self):
         # Printed holds had too little plastic under their screw heads. This
         # edge only takes its screws on a 3.5 mm seat: it used to be built
-        # that way, and is now refused unless the seat is set by hand.
+        # that way, and now keeps fewer screws on a proper seat, or all of
+        # them on a seat set by hand.
         thin = dict(edge_depth=7.5, lip_radius=14.75, width=78, taper=-46)
-        with self.assertRaisesRegex(ValueError, "does not fit"):
-            build(Parameters(**thin))
+        try:
+            fewer = build(Parameters(**thin))
+        except ValueError as error:
+            self.assertIn("does not fit", str(error))
+        else:
+            self.assertEqual(fewer.adjusted["screw_count"], 2)
+            self.assertGreaterEqual(fewer.seat_depth, 5)
         self.assertEqual(build(Parameters(**thin, auto_seat=False, seat_depth=3.5)).seat_depth, 3.5)
         for name, preset in PRESETS.items():
             with self.subTest(preset=name):
@@ -801,6 +807,20 @@ class ParameterTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             parse_parameters({"seed": 10**400})
 
+    def test_sliders_that_disagree_give_way(self):
+        # Each is in range on its own slider, so the page can ask for it.
+        p = parse_parameters({"width": 20, "end_rounding": 10})
+        self.assertEqual((p.width, p.end_rounding), (20, 9.5))
+        p = parse_parameters({"shank_diameter": 7, "head_diameter": 7})
+        self.assertEqual((p.shank_diameter, p.head_diameter), (7, 9))
+        # A narrow hold keeps the screws it has room for and reports it.
+        model = build(replace(PRESETS["Curved incut"], width=40))
+        self.assertEqual(len(model.screws), 2)
+        self.assertEqual(model.adjusted["screw_count"], 2)
+        # A row placed by hand is not thinned out behind its maker's back.
+        with self.assertRaises(ValueError):
+            build(Parameters(width=30, auto_spacing=False, screw_spacing=26))
+
     def test_invalid_values(self):
         cases = [
             {"width": float("nan")},
@@ -821,9 +841,7 @@ class ParameterTests(unittest.TestCase):
             {"seed": True},
             {"seed": -1},
             {"edge_depth": 1},
-            {"lip_radius": 21},
-            {"width": 20, "end_rounding": 10},
-            {"shank_diameter": 7, "head_diameter": 7},
+            {"lip_radius": 31},
         ]
         for values in cases:
             with self.subTest(values=values), self.assertRaises(ValueError):

@@ -33,6 +33,8 @@ class HandlebarTests(unittest.TestCase):
         self.assertEqual(len(right), 2)
         # Side by side up the wall, far enough apart for both heads.
         self.assertGreater(abs(left[0][1] - left[1][1]), HANDLEBAR.head_diameter)
+        # Spread to fill the foot, so the top one holds high.
+        self.assertGreater(abs(left[0][1] - left[1][1]), HANDLEBAR.head_diameter + 10)
         self.assertEqual(model.bolts, [])
 
     def test_bar_stands_off_the_wall_with_room_for_fingers(self):

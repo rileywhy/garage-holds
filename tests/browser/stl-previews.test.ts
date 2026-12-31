@@ -14,6 +14,8 @@ import {
   type Page,
 } from "playwright";
 import sharp from "sharp";
+import { mirrorStl } from "../../src/features/holds/mirror";
+import { threeMf, unzip } from "../support/files";
 
 // The 3D previews, drawn by real browsers: a library card's thumbnail and
 // the design page's interactive viewer, in Chromium, WebKit (Safari's
@@ -58,6 +60,10 @@ const SETUPS: Setup[] = [
   },
 ];
 
+// A 3MF as slicers pack them, its one object placed on a bed.
+const ITEM = '<item objectid="1" transform="1 0 0 0 1 0 0 0 1 50 60 0"/>';
+const PLACED = threeMf(ITEM, {}, true);
+
 let server: Server;
 let origin = "";
 const requests: string[] = [];
@@ -100,6 +106,11 @@ before(async () => {
       "application/octet-stream",
       read("../fixtures/preview-shape.stl"),
     ],
+    "/hold.3mf": ["application/octet-stream", Buffer.from(PLACED)],
+    "/sliced.3mf": [
+      "application/octet-stream",
+      Buffer.from(threeMf(ITEM, { "Metadata/plate_1.gcode": "G1 X10" })),
+    ],
   };
   // The plywood the previews draw the hold on and against.
   for (const name of ["table", "bench", "panel-front", "panel-back"])
@@ -109,7 +120,7 @@ before(async () => {
     ];
   server = createServer((request, response) => {
     requests.push(request.url ?? "");
-    const file = files[(request.url ?? "").replace("?expired", "")];
+    const file = files[(request.url ?? "").split("?")[0]];
     response.writeHead(file ? 200 : 404, { "Content-Type": file?.[0] ?? "" });
     response.end(file?.[1]);
   });
@@ -260,3 +271,78 @@ test("an expired link is renewed and both previews still draw", async () => {
     await browser.close();
   }
 });
+
+// The design page's downloads: the maker's files as they are, or left for
+// right while the page's Mirror switch is on.
+for (const setup of SETUPS)
+  test(`${setup.name} downloads what the Mirror switch shows`, async () => {
+    const browser = await setup.launch();
+    try {
+      const page = await browser.newPage({
+        viewport: { width: 720, height: 800 },
+      });
+      const errors: string[] = [];
+      page.on("pageerror", (error) => errors.push(String(error)));
+      const save = async (role: "link" | "button", name: string) => {
+        const [file] = await Promise.all([
+          page.waitForEvent("download"),
+          page.getByRole(role, { name: `Download ${name}` }).click(),
+        ]);
+        assert.equal(file.suggestedFilename(), name);
+        return readFileSync(await file.path());
+      };
+      const stl = read("../fixtures/preview-shape.stl");
+      const model = (file: Uint8Array) =>
+        unzip(file).get("3D/hold.model")!.toString();
+      await page.goto(`${origin}/?design`);
+
+      // Off: the originals, byte for byte, and no mirrored file in sight.
+      assert.deepEqual(await save("link", "hold.stl"), stl);
+      assert.deepEqual(await save("link", "hold.3mf"), Buffer.from(PLACED));
+      assert.equal(await page.getByText(/mirrored/i).count(), 0);
+
+      // On, from the 3D view where the browser has one.
+      const inFiles = page.getByRole("checkbox", {
+        name: "Mirror left to right",
+      });
+      const inViewer = page.getByRole("button", { name: "Mirror" });
+      if (setup.webgl) {
+        await inViewer.click();
+        assert.ok(await inFiles.isChecked());
+      } else await inFiles.check();
+      assert.deepEqual(
+        await save("button", "hold-mirrored.stl"),
+        Buffer.from(mirrorStl(new Uint8Array(stl).buffer)),
+      );
+      // From 50 to 60 across the bed, as the original is.
+      assert.equal(
+        model(await save("button", "hold-mirrored.3mf")),
+        model(new Uint8Array(threeMf(ITEM))).replace(
+          "1 0 0 0 1 0 0 0 1 50 60 0",
+          "-1 0 0 0 1 0 0 0 1 60 60 0",
+        ),
+      );
+
+      // A file that cannot be mirrored says so and gives nothing.
+      assert.ok(
+        await page
+          .getByRole("button", { name: "hold.step can’t be mirrored" })
+          .isDisabled(),
+      );
+      await page.getByText(/^STEP files can’t be mirrored here/).waitFor();
+      const downloads: string[] = [];
+      page.on("download", (file) => downloads.push(file.suggestedFilename()));
+      await page
+        .getByRole("button", { name: "Download sliced-mirrored.3mf" })
+        .click();
+      await page.getByText(/^This 3MF can’t be mirrored here/).waitFor();
+      assert.deepEqual(downloads, []);
+
+      // Off again: the original.
+      await inFiles.uncheck();
+      assert.deepEqual(await save("link", "hold.stl"), stl);
+      assert.deepEqual(errors, []);
+    } finally {
+      await browser.close();
+    }
+  });

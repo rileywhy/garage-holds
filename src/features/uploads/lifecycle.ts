@@ -12,6 +12,10 @@ import { alwaysNeedsPreview } from "./model-preview";
 // Preview copies one sweep makes at most (see below).
 export const MAX_MODEL_PREVIEWS_PER_SWEEP = 5;
 
+// A 3MF's copy stored before this still shows parts that do not print, so
+// the sweep makes it again. Move it on when what a copy shows changes.
+export const REMAKE_3MF_PREVIEWS_BEFORE = new Date("2026-12-28T15:30:00Z");
+
 // Up to `size` of `items`, starting further along each day and wrapping, so
 // files that fail every night cannot hold the ones behind them back
 // forever. Sorted by id first, since the database promises no order.
@@ -235,8 +239,14 @@ export async function sweep(
   // Preview copies for big STLs and for 3MFs that have none: a publish
   // whose copy failed or timed out, or a model from before copies existed.
   // The size check is the cheap one; createModelPreview reads the header too.
+  // An outdated 3MF copy is made again in place, and stays until then.
   // Each copy can take most of a minute, one after another, so a run makes
   // only a few and the rest wait (see nightlyBatch).
+  const outdated = new Set(
+    stored
+      .filter((object) => object.lastModified < REMAKE_3MF_PREVIEWS_BEFORE)
+      .map((object) => object.key),
+  );
   const unpreviewed = nightlyBatch(
     files.filter(
       (file) =>
@@ -244,7 +254,9 @@ export async function sweep(
         file.status === "ready" &&
         ((file.extension === "stl" && file.bytes > MAX_STL_PREVIEW_BYTES) ||
           alwaysNeedsPreview(file.extension)) &&
-        !file.preview_object_key &&
+        (!file.preview_object_key ||
+          (file.extension === "3mf" &&
+            outdated.has(file.preview_object_key))) &&
         storedKeys.has(file.object_key),
     ),
     now,

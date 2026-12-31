@@ -10,18 +10,8 @@ import {
   type FormEvent,
   type RefObject,
 } from "react";
+import { Bookmark, Download, Link2, LoaderCircle, Shuffle } from "lucide-react";
 import {
-  Bookmark,
-  Download,
-  Link2,
-  LoaderCircle,
-  RotateCcw,
-  Shuffle,
-  ZoomIn,
-  ZoomOut,
-} from "lucide-react";
-import {
-  VIEW_LABELS,
   Viewer,
   isDarkTheme,
   type ViewName,
@@ -38,6 +28,7 @@ import {
   copyCurrentLink,
   currentSearch,
   linkSearch,
+  openingShape,
   readLink,
   replaceSearch,
 } from "@/features/lab-link/lab-link";
@@ -57,6 +48,7 @@ import {
   labFilename,
 } from "@/features/labs/conventions";
 import { errorReason } from "@/features/labs/lab-request";
+import { ViewToolbar } from "@/features/labs/view-toolbar";
 import { GearLink } from "@/features/gear/gear-link";
 import { GEAR } from "@/features/gear/gear";
 import { SafetyNote } from "@/features/legal/safety-note";
@@ -85,6 +77,7 @@ import {
   formatHoles,
   seedHoles,
 } from "./custom-mounting";
+import { MIRROR, mirrorOn, mirrorSettings } from "./mirror";
 import { Profile } from "./profile";
 
 const GROUPS = ["Grip", "Shape", "Mounting"] as const;
@@ -147,7 +140,7 @@ export function HoldLab({
     error: false,
   });
   const [exporting, setExporting] = useState(false);
-  const [view, setView] = useState<ViewName>("three-quarter");
+  const [view, setView] = useState<ViewName>(lab.opensOn);
   const [previewAngle, setPreviewAngle] = useState(DEFAULT_BOARD_ANGLE);
   const boardAngle =
     kind === "crack"
@@ -181,8 +174,9 @@ export function HoldLab({
     (async () => {
       try {
         const loaded = await loadSchema(kind);
-        let start: Parameters = { ...loaded.defaults };
-        let name = Object.keys(loaded.presets)[0] ?? CUSTOM;
+        const opening = openingShape(loaded);
+        let start: Parameters = opening.parameters;
+        let name = opening.name ?? CUSTOM;
         const link = readLink(currentSearch(), loaded.defaults, loaded.presets);
         if (link) {
           try {
@@ -243,6 +237,7 @@ export function HoldLab({
         dark: isDarkTheme(),
         color: lab.color,
       });
+      viewer.current.setView(lab.opensOn);
     } catch {
       // No WebGL: the sliders and export still work without a picture.
       queueMicrotask(() => setViewerFailed(true));
@@ -257,7 +252,7 @@ export function HoldLab({
       viewer.current?.dispose();
       viewer.current = null;
     };
-  }, [kind, lab.color]);
+  }, [kind, lab.color, lab.opensOn]);
 
   useEffect(() => {
     viewer.current?.setBoardAngle(boardAngle);
@@ -306,7 +301,12 @@ export function HoldLab({
         linkNote.current = "";
         // The address bar always holds the shape on screen, ready to share.
         replaceSearch(
-          linkSearch(latest.current, schema.defaults, schema.presets),
+          linkSearch(
+            latest.current,
+            schema.defaults,
+            schema.presets,
+            openingShape(schema).parameters,
+          ),
           path,
         );
       } catch (error) {
@@ -385,7 +385,8 @@ export function HoldLab({
   function reset() {
     if (!schema) return;
     setPreviewAngle(DEFAULT_BOARD_ANGLE);
-    startFrom(schema.defaults, Object.keys(schema.presets)[0]);
+    const opening = openingShape(schema);
+    startFrom(opening.parameters, opening.name ?? CUSTOM);
   }
   function variation(seed: number) {
     if (!Number.isInteger(seed) || seed < 0 || seed > 999999) return;
@@ -504,7 +505,12 @@ export function HoldLab({
   async function copyLink() {
     if (!design || !schema) return;
     replaceSearch(
-      linkSearch(latest.current, schema.defaults, schema.presets),
+      linkSearch(
+        latest.current,
+        schema.defaults,
+        schema.presets,
+        openingShape(schema).parameters,
+      ),
       path,
     );
     const copied = await copyCurrentLink();
@@ -524,7 +530,7 @@ export function HoldLab({
       const response = await post(kind, "stl", snapshot);
       download(
         await response.blob(),
-        labFilename(kind, preview.dimensions, "stl"),
+        labFilename(kind, preview.dimensions, "stl", mirrorOn(snapshot)),
       );
       trackEvent({ name: "export_stl", lab: kind });
       if (request === sequence.current)
@@ -546,7 +552,12 @@ export function HoldLab({
     if (!design || !preview) return;
     download(
       new Blob([JSON.stringify(design, null, 2)], { type: "application/json" }),
-      labFilename(kind, preview.dimensions, "json"),
+      labFilename(
+        kind,
+        preview.dimensions,
+        "json",
+        mirrorOn(design.parameters),
+      ),
     );
     trackEvent({ name: "lab_settings", lab: kind, action: "save" });
   }
@@ -593,6 +604,8 @@ export function HoldLab({
         auto_seat: start.auto_seat !== false,
         seat_depth: Number(start.seat_depth ?? schema.defaults.seat_depth),
       }));
+    else if (key === "screw_count" && start.auto_screw_count === true)
+      edit((p) => ({ ...p, auto_screw_count: true }));
     else change(key, Number(start[key] ?? schema.defaults[key]));
   }
 
@@ -648,6 +661,16 @@ export function HoldLab({
             onChange={change}
             onReset={() => resetControl("size")}
           />
+        )}
+        {schema && MIRROR in schema.defaults && (
+          <label className="lab-toggle">
+            <input
+              type="checkbox"
+              checked={mirrorOn(parameters)}
+              onChange={() => edit(mirrorSettings)}
+            />
+            Mirror left to right
+          </label>
         )}
         <div className="lab-tabs" role="tablist" aria-label="Design controls">
           {GROUPS.map((name, index) => (
@@ -819,7 +842,8 @@ export function HoldLab({
                     mountingControlVisible(c.key, parameters) &&
                     (!c.shapes ||
                       c.shapes.includes(String(parameters.shape))) &&
-                    !(c.hidden_by && parameters[c.hidden_by] === true),
+                    !(c.hidden_by && parameters[c.hidden_by] === true) &&
+                    (!c.needs || c.needs.some((key) => parameters[key])),
                 )
                 .map((control) => (
                   <ControlRow
@@ -1076,67 +1100,6 @@ export function HoldLab({
   );
 }
 
-// The toolbar above the viewer: the same views in the same order for every
-// lab (less any a lab leaves out), zoom, fit and the way back to the start.
-function ViewToolbar({
-  views,
-  view,
-  viewer,
-  ready,
-  onView,
-  onReset,
-}: {
-  views: ViewName[];
-  view: ViewName;
-  viewer: RefObject<Viewer | null>;
-  ready: boolean;
-  onView: (view: ViewName) => void;
-  onReset: () => void;
-}) {
-  return (
-    <div className="lab-toolbar" role="group" aria-label="Preview angle">
-      {views.map((name) => (
-        <button
-          type="button"
-          key={name}
-          aria-pressed={view === name}
-          onClick={() => onView(name)}
-        >
-          {VIEW_LABELS[name]}
-        </button>
-      ))}
-      <button
-        type="button"
-        className="lab-toolbar-end"
-        aria-label="Zoom in"
-        title="Zoom in (+)"
-        onClick={() => viewer.current?.zoom(1.25)}
-      >
-        <ZoomIn size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        aria-label="Zoom out"
-        title="Zoom out (−)"
-        onClick={() => viewer.current?.zoom(0.8)}
-      >
-        <ZoomOut size={14} aria-hidden="true" />
-      </button>
-      <button
-        type="button"
-        title="Fit the whole hold in view (0)"
-        onClick={() => viewer.current?.fit()}
-      >
-        Fit view
-      </button>
-      <button type="button" disabled={!ready} onClick={onReset}>
-        <RotateCcw size={13} />
-        Reset
-      </button>
-    </div>
-  );
-}
-
 // The board's angle, shown with the board preview: a number, a slider, the
 // 40° standard and an exact side-on view.
 function BoardAngleControls({
@@ -1177,15 +1140,25 @@ function BoardAngleControls({
         aria-describedby={`${id}-hint`}
         onChange={(e) => onChange(e.target.valueAsNumber)}
       />
+      {kind === "crack" && (
+        <button type="button" onClick={() => onChange(0)}>
+          Vertical
+        </button>
+      )}
       <button type="button" onClick={() => onChange(DEFAULT_BOARD_ANGLE)}>
         40° standard
       </button>
+      {kind === "crack" && (
+        <button type="button" onClick={() => onChange(ROOF_ANGLE)}>
+          Roof
+        </button>
+      )}
       <button type="button" onClick={() => viewer.current?.setBoardSideView()}>
         Exact side
       </button>
       <p id={`${id}-hint`}>
         {kind === "crack"
-          ? "Also sets the jam angle in your STL. 0° is vertical and 90° is a roof."
+          ? "Turns the locks in your STL to suit. 0° is vertical and 90° is a roof."
           : "From vertical · 0° is upright"}
       </p>
     </div>

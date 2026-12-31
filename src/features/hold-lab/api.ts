@@ -33,6 +33,9 @@ export interface Control {
   // A switch (see Toggle) that hides this control while it is on: the
   // Pocket Lab's depth has no meaning once the pocket opens to the wall.
   hidden_by?: string;
+  // Settings this control only matters beside: hidden while every one of
+  // them is zero, as a crack without a lock has no lock to move.
+  needs?: string[];
 }
 // A boolean setting shown as a checkbox above its tab's sliders.
 export interface Toggle {
@@ -46,6 +49,8 @@ export interface Schema {
   defaults: Parameters;
   controls: Control[];
   presets: Record<string, Parameters>;
+  // The preset the lab opens on, when it is not the defaults (openingShape).
+  start?: string;
   // Foot, Pinch and Crack Labs: the shapes a design can switch between,
   // key → label, and what the menu is called when it is not the body's
   // shape.

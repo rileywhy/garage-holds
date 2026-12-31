@@ -5,6 +5,7 @@
 // hundred characters; a very detailed drawing can exceed what a link should
 // carry, and then the lab says so instead of writing one.
 
+import { pipeBytes } from "@/lib/pipe-bytes";
 import type { MountingHole } from "./mask";
 
 export const MASK_KEY = "mask";
@@ -33,14 +34,6 @@ function fromBase64Url(text: string): Uint8Array | null {
   }
 }
 
-async function pipe(
-  bytes: Uint8Array,
-  stream: CompressionStream | DecompressionStream,
-) {
-  const body = new Blob([bytes as BlobPart]).stream().pipeThrough(stream);
-  return new Uint8Array(await new Response(body).arrayBuffer());
-}
-
 export function linkCodecAvailable() {
   return (
     typeof CompressionStream !== "undefined" &&
@@ -53,7 +46,9 @@ export async function encodeMask(material: Uint8Array): Promise<string> {
   const packed = new Uint8Array(Math.ceil(material.length / 8));
   for (let i = 0; i < material.length; i++)
     if (material[i]) packed[i >> 3] |= 0x80 >> (i & 7);
-  return toBase64Url(await pipe(packed, new CompressionStream("deflate-raw")));
+  return toBase64Url(
+    await pipeBytes(packed, new CompressionStream("deflate-raw")),
+  );
 }
 
 // The inverse; null for anything that is not a mask of the expected size.
@@ -65,7 +60,7 @@ export async function decodeMask(
   if (!packed || !packed.length) return null;
   let bytes: Uint8Array;
   try {
-    bytes = await pipe(packed, new DecompressionStream("deflate-raw"));
+    bytes = await pipeBytes(packed, new DecompressionStream("deflate-raw"));
   } catch {
     return null;
   }

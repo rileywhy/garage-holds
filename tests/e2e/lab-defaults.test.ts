@@ -15,7 +15,7 @@ import {
   generatorEnvName,
 } from "../../src/features/labs/labs";
 import { followPreview } from "../../src/features/hold-lab/kinds";
-import { linkSearch } from "../../src/features/lab-link/lab-link";
+import { linkSearch, openingShape } from "../../src/features/lab-link/lab-link";
 
 // Each lab's default output, end to end against the real generators: the
 // first preview a lab shows for its defaults, the settings its sliders then
@@ -55,15 +55,11 @@ interface DefaultOutput {
 
 async function defaultOutput(kind: Kind): Promise<DefaultOutput> {
   const schema = await loadSchema(kind);
+  const opening = openingShape(schema).parameters;
   const preview = (await (
-    await post(kind, "preview", { ...schema.defaults })
+    await post(kind, "preview", { ...opening })
   ).json()) as Preview;
-  const outcome = followPreview(
-    kind,
-    { ...schema.defaults },
-    preview,
-    schema.controls,
-  );
+  const outcome = followPreview(kind, { ...opening }, preview, schema.controls);
   const stl = Buffer.from(
     await (
       await post(kind, "stl", { ...preview.design.parameters })
@@ -78,7 +74,12 @@ async function defaultOutput(kind: Kind): Promise<DefaultOutput> {
     triangles: preview.triangles,
     screws: preview.screws.length,
     status: outcome.text,
-    search: linkSearch(outcome.parameters, schema.defaults, schema.presets),
+    search: linkSearch(
+      outcome.parameters,
+      schema.defaults,
+      schema.presets,
+      opening,
+    ),
     sliders: outcome.parameters,
     stlBytes: stl.length,
   };

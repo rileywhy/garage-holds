@@ -24,13 +24,14 @@ else:
     from parameters import CONTROLS, parse_parameters
 
 from tools.hold_mounting import (
+    Hole,
     _inside,
+    _room,
     assert_closed,
     automatic_seat,
     closed_mesh,
     drill,
     fit_bolt_and_screw,
-    screw_layout,
     seat_floors,
 )
 
@@ -55,6 +56,9 @@ LIP_WEDGE = math.radians(25)
 LIP_EVEN = 6.0
 CLEAR_WALL, CLEAR_FACE = 0.03, 0.08
 EXIT = 2.0
+# The four screws make a rectangle no longer than this share allows: its
+# short side is at least this much of its long one.
+SQUARE = 0.45
 # Where the lip meets the cavity wall the booleans leave specks: triangles a
 # few microns across whose normals are noise, which the viewer (weighting
 # normals by corner angle) smears into seams. Surfaces may move this much,
@@ -87,6 +91,17 @@ QUALITY = {
     "export": dict(profile=33, ring=144, arc=25, slabs=32, chamber=72, curl=24),
 }
 LIMITS = {control["key"]: (control["min"], control["max"]) for control in CONTROLS}
+# How far the body may grow by itself, and how far an opening, the depth or
+# the incut may give way, before scale. Kept apart from the sliders' ends: a
+# hold that grew to its cap must reopen as the same hold when a slider's
+# range is widened. A setting already past its cap stays where it was put.
+GROWTH = {"width": 140, "height": 140, "depth": 100}
+LEAST = {"opening_width": 20, "opening_height": 18, "pocket_depth": 12, "incut": -10}
+
+
+def most(p, key):
+    """The largest the body may grow to along key."""
+    return max(GROWTH[key], getattr(p, key))
 
 
 def largest(section):
@@ -654,14 +669,20 @@ def trumpet(p, solid, cut, depth, quality):
     return loft(rings)
 
 
-def pocket(p, quality):
-    """The body with its pocket cut, the cutter, the outlines of the centre
-    section (two once the pocket opens to the wall and splits it) and the
-    floor left behind the pocket (zero when it opens to the wall)."""
+def cavity(p, quality):
+    """The body, the cutter for its pocket and lip, and the body's depth:
+    all the mounting search needs, without cutting the pocket itself."""
     solid, s = body(p, quality)
     depth = s["depth"]
     cut = slot(p, depth, quality)
-    cut = cut + trumpet(p, solid, cut, depth, quality)
+    return solid, cut + trumpet(p, solid, cut, depth, quality), depth
+
+
+def pocket(p, quality, cut_from=None):
+    """The body with its pocket cut, the cutter, the outlines of the centre
+    section (two once the pocket opens to the wall and splits it) and the
+    floor left behind the pocket (zero when it opens to the wall)."""
+    solid, cut, _ = cut_from or cavity(p, quality)
     pocketed = solid - cut
     floor = 0.0 if p.through else max(0.0, cut.bounding_box()[2])
     section = pocketed.rotate((0, 90, 0)).slice(0).to_polygons()
@@ -867,12 +888,12 @@ def fit_pocket(requested):
         # on the cutter itself: a tall opening dips further than a wide one.
         dip = -slot(p, 0.0, "export").bounding_box()[2]
         depth = max(p.depth, math.ceil((dip + FLOOR) / scale))
-        if depth > LIMITS["depth"][1]:
+        if depth > most(p, "depth"):
             # The body is as deep as its slider allows: the pocket gives.
-            depth = LIMITS["depth"][1]
+            depth = most(p, "depth")
             while (
                 dip + FLOOR > depth * scale
-                and p.pocket_depth > LIMITS["pocket_depth"][0]
+                and p.pocket_depth > LEAST["pocket_depth"]
             ):
                 p = replace(p, pocket_depth=p.pocket_depth - 1)
                 dip = -slot(p, 0.0, "export").bounding_box()[2]
@@ -916,9 +937,9 @@ def fit_pocket(requested):
                 return p
             # Too little face over the chamber: a deeper body; too thin a
             # wedge at the lip: less incut (depth does not change an angle).
-            if meat < LIP_MEAT and p.depth < LIMITS["depth"][1]:
+            if meat < LIP_MEAT and p.depth < most(p, "depth"):
                 p = replace(p, depth=p.depth + 1.0)
-            elif p.incut > LIMITS["incut"][0]:
+            elif p.incut > LEAST["incut"]:
                 p = replace(p, incut=p.incut - 1.0)
             else:
                 raise ValueError(
@@ -927,17 +948,17 @@ def fit_pocket(requested):
             continue
         key = "width" if worst[0] >= worst[1] else "height"
         value = getattr(p, key)
-        if value < LIMITS[key][1]:
-            p = replace(p, **{key: min(LIMITS[key][1], value + 1)})
+        if value < most(p, key):
+            p = replace(p, **{key: min(most(p, key), value + 1)})
             continue
         # The body is as big as its slider allows: the opening gives instead.
         opening = "opening_width" if key == "width" else "opening_height"
         current = getattr(p, opening)
-        if current <= LIMITS[opening][0]:
+        if current <= LEAST[opening]:
             raise ValueError(
                 "The opening does not fit this body, even at the largest size the sliders allow. Narrow the opening, lower the lip rounding or reduce the taper."
             )
-        p = replace(p, **{opening: max(LIMITS[opening][0], current - 1)})
+        p = replace(p, **{opening: max(LEAST[opening], current - 1)})
     raise ValueError("The opening does not fit this body.")
 
 
@@ -979,74 +1000,95 @@ class Model:
         )
 
 
-def pocket_frame(p, points):
-    """Points on the face in the pocket's own frame: along its width first,
-    then across it, from its centre."""
-    points = np.asarray(points, dtype=float).reshape(-1, 2) - (0.0, p.pocket_offset)
-    a = math.radians(p.pocket_angle)
-    c, s = math.cos(a), math.sin(a)
-    return points @ np.array([[c, -s], [s, c]])
+def corner_room(proxy, p, seat, turn, sections):
+    """Where a screw may sit so that its three mirror images fit as well:
+    across both axes of a frame turned by `turn` degrees."""
+    room = _room(
+        proxy, p.shank_diameter, p.head_diameter, seat, False, sections=sections
+    )
+    if not room:
+        return []
+    room = manifold.CrossSection(room).rotate(-turn)
+    room = room ^ room.mirror((1, 0))
+    return (room ^ room.mirror((0, 1))).to_polygons()
 
 
-def screw_targets(p, proxy, layout):
-    """Where each screw aims. Beside: either side of the pocket along its
-    width, a third below it, or above it when the pocket sits low (the
-    shared layout, as is, for a level pocket in the middle). Across: above
-    and below the pocket, a third beside the lower one. Turned with the
-    pocket."""
-    if layout == "beside" and not (p.pocket_angle or p.pocket_offset):
+def best_corner(p, room):
+    """The spot in one quarter of the room that makes the squarest, widest
+    rectangle of four, and how good it is; None without a fair one. The
+    shorter side counts most: that alone gives a square on a round body, and
+    a rectangle on a long one."""
+    if not room:
         return None
-    lo, hi = np.array(proxy.bounding_box()).reshape(2, 3)[:, :2]
-    half = (hi - lo) / 2
-    if layout == "beside":
-        # The third goes on the side of the pocket with more body: below,
-        # unless the pocket has moved down.
-        third = 0.55 * half[1] if p.pocket_offset < 0 else -0.55 * half[1]
-        frame = [(-0.65 * half[0], 0.0), (0.65 * half[0], 0.0), (0.0, third)]
-    else:
-        frame = [(0.0, 0.65 * half[1]), (0.0, -0.65 * half[1])]
-        if p.screw_count == 3:
-            frame = [
-                (0.0, 0.65 * half[1]),
-                (-0.4 * half[0], -0.65 * half[1]),
-                (0.4 * half[0], -0.65 * half[1]),
-            ]
-    if p.screw_count == 1:
-        frame = [(0.0, 0.0)] if layout == "beside" else frame[:1]
-    a = math.radians(p.pocket_angle)
-    c, s = math.cos(a), math.sin(a)
-    turned = np.asarray(frame[: p.screw_count]) @ np.array([[c, s], [-s, c]])
-    return [tuple(map(float, point)) for point in turned]
+    reach = np.max([np.max(contour, axis=0) for contour in room], axis=0)
+    least = (p.head_diameter + 3) / 2
+    if (reach <= least).any():
+        return None
+    # A coarse grid first, then finer ones around the best spot on it.
+    centre, span, best = (least + reach) / 2, (reach - least) / 2, None
+    for _ in range(4):
+        x, y = (np.linspace(c - s, c + s, 25) for c, s in zip(centre, span))
+        spots = np.stack(np.meshgrid(x, y), axis=-1).reshape(-1, 2)
+        low, high = spots.min(axis=1), spots.max(axis=1)
+        spots = spots[(low >= least) & (low >= SQUARE * high)]
+        spots = spots[_inside(spots, room)] if len(spots) else spots
+        if len(spots):
+            score = spots.min(axis=1) + 0.15 * spots.max(axis=1)
+            k = int(score.argmax())
+            if best is None or score[k] > best[0]:
+                best = float(score[k]), spots[k]
+        if best is None:
+            return None
+        centre, span = best[1], span / 8
+    return best
 
 
-def crowded_screws(p, holes, layout):
-    """Whether a layout only fitted by crowding the screws: beside, a pair
-    closer than the opening is wide, or a third off the middle line; across,
-    a pair that is not one above and one below the pocket."""
-    if len(holes) < 2:
-        return False
-    at = pocket_frame(p, [(h.x, h.y) for h in holes])
-    if layout == "beside":
-        level = not (p.pocket_angle or p.pocket_offset)
-        return bool(
-            abs(at[0, 0] - at[1, 0]) < p.opening_width
-            or (len(holes) == 3 and abs(at[2, 0]) > (0.5 if level else 3.0))
-        )
-    above, below = at[:, 1] > p.opening_height / 2, at[:, 1] < -p.opening_height / 2
-    return not (above.any() and below.any() and (above | below).all())
+def corner_screws(p, proxy, target, floor):
+    """Four screws in a rectangle about the middle of the hold, so it mounts
+    on the same holes upside down. Level with the wall wherever that fits;
+    otherwise turned with the pocket. No holes when neither fits.
+
+    The deepest seat wins unless a lower one opens the rectangle out by more
+    than a tenth: a domed face leaves little room high up."""
+    seats = np.arange(max(floor, target), floor - 0.1, -0.5)
+    sections = {}
+    for turn in dict.fromkeys((0.0, float(p.pocket_angle))):
+        # The lowest seat has the most room: nothing there, nothing above.
+        lowest = best_corner(p, corner_room(proxy, p, seats[-1], turn, sections))
+        if lowest is None:
+            continue
+        for seat in seats:
+            found = best_corner(p, corner_room(proxy, p, seat, turn, sections))
+            if found is not None and found[0] >= 0.9 * lowest[0]:
+                break
+        a, b = found[1]
+        t = math.radians(turn)
+        c, s = math.cos(t), math.sin(t)
+        return [
+            Hole(
+                float(c * x - s * y),
+                float(s * x + c * y),
+                p.shank_diameter,
+                p.head_diameter,
+                float(seat),
+                False,
+            )
+            for x, y in ((-a, b), (a, b), (-a, -b), (a, -b))
+        ]
+    return []
 
 
 def smaller_opening(p):
     """The opening 2 mm smaller on whichever side has more room above its
     slider's minimum, or None once both sides are at their minimums."""
     room = {
-        key: getattr(p, key) - LIMITS[key][0]
+        key: getattr(p, key) - LEAST[key]
         for key in ("opening_width", "opening_height")
     }
     key = max(room, key=room.get)
     if room[key] <= 0:
         return None
-    return replace(p, **{key: max(LIMITS[key][0], getattr(p, key) - 2)})
+    return replace(p, **{key: max(LEAST[key], getattr(p, key) - 2)})
 
 
 def build(requested, quality="preview"):
@@ -1064,18 +1106,18 @@ def build(requested, quality="preview"):
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
     for _ in range(240):
-        solid, cut, pocketed, profiles, floor = pocket(p, "preview")
+        shaped = cavity(p, "preview")
+        solid, cut, depth = shaped
         if not p.screws:
             break
-        depth = p.depth * p.size / 100
         target = automatic_seat(depth) if p.auto_seat else p.seat_depth
         floors = seat_floors(target, auto=p.auto_seat)
         lowest = floors[-1] if relaxed else floors[0]
         proxy = mounting_proxy(solid, cut, depth)
         grown = replace(
             p,
-            width=min(LIMITS["width"][1], p.width + 2),
-            height=min(LIMITS["height"][1], p.height + 2),
+            width=min(most(p, "width"), p.width + 2),
+            height=min(most(p, "height"), p.height + 2),
         )
         if p.bolt_mount:
             holes = fit_bolt_and_screw(
@@ -1085,27 +1127,13 @@ def build(requested, quality="preview"):
                 target,
                 floor=lowest,
             )
-            crowded = False
         else:
-            # Two screws belong either side of the pocket and a third on
-            # the middle line below it. Where the body is too narrow for
-            # that, they go above and below the pocket instead. A layout
-            # that could only crowd them together over or beside the pocket
-            # takes a bigger body, as a screw that does not fit at all
-            # would, until the sliders run out.
-            first = None
-            for layout in ("beside", "across"):
-                holes = screw_layout(
-                    p, proxy, target, screw_targets(p, proxy, layout), floor=lowest
-                )
-                crowded = crowded_screws(p, holes, layout)
-                if first is None:
-                    first = holes, crowded
-                if holes and not crowded:
-                    break
-            else:
-                holes, crowded = first
-        if holes and (not crowded or grown == p):
+            # The usual floor first, even once a lower one is allowed: the
+            # finished design then reopens with the same row.
+            holes = corner_screws(p, proxy, target, floors[0])
+            if not holes and lowest < floors[0]:
+                holes = corner_screws(p, proxy, target, lowest)
+        if holes:
             p = replace(p, seat_depth=holes[0].seat)
             break
         # Starting again only helps when the seat may now come lower.
@@ -1119,7 +1147,7 @@ def build(requested, quality="preview"):
             smaller = smaller_opening(p)
             if smaller is None:
                 raise ValueError(
-                    "Hardware could not fit this body, even at the largest size the sliders allow. Use fewer holes or smaller recesses, or turn holes off."
+                    "Hardware could not fit this body, even at the largest size the sliders allow. Use smaller recesses, or turn holes off."
                 )
             p = fit_pocket(smaller)
             continue
@@ -1129,8 +1157,9 @@ def build(requested, quality="preview"):
         p = fit_pocket(grown)
     else:
         raise ValueError("Hardware could not fit this body.")
-    if quality == "export":
-        solid, cut, pocketed, profiles, floor = pocket(p, quality)
+    solid, cut, pocketed, profiles, floor = pocket(
+        p, quality, shaped if quality == "preview" else None
+    )
     if holes:
         pocketed = drill(pocketed, holes, pocketed.bounding_box()[5])
     # The body is a Manifold solid throughout, so the shared check reads it

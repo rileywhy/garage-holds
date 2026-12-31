@@ -33,7 +33,9 @@ class Parameters:
     seed: int = 0
     # Mounting, shared with the other labs.
     screws: bool = True
-    screw_count: int = 3
+    # Always four, one in each corner (see SCREWS); kept so links and saved
+    # presets from when there were one to three still load.
+    screw_count: int = 4
     auto_seat: bool = True
     seat_depth: float = 3
     shank_diameter: float = hardware.SHANK_DIAMETER
@@ -62,8 +64,8 @@ CONTROLS = [
         "opening_width",
         "Opening width",
         "Grip",
-        20,
-        80,
+        16,
+        110,
         1,
         "mm",
         "About 20 mm per finger: 23 for a mono, 42 for two fingers, 61 for three.",
@@ -72,8 +74,8 @@ CONTROLS = [
         "opening_height",
         "Opening height",
         "Grip",
-        18,
-        60,
+        14,
+        80,
         1,
         "mm",
         "Room for your fingers to curl. Equal to the width gives a round hole.",
@@ -83,7 +85,7 @@ CONTROLS = [
         "Pocket depth",
         "Grip",
         12,
-        90,
+        120,
         1,
         "mm",
         "Measured into the hold along the floor. One finger pad is about 20 mm, two pads about 40.",
@@ -93,8 +95,8 @@ CONTROLS = [
         "incut",
         "Incut",
         "Grip",
-        -10,
-        25,
+        -15,
+        35,
         1,
         "mm",
         "How far the inside drops below the lower lip. Positive hooks your fingers behind the lip; zero runs straight in; negative lifts the floor away.",
@@ -104,7 +106,7 @@ CONTROLS = [
         "Lip rounding",
         "Grip",
         2,
-        20,
+        30,
         0.5,
         "mm",
         "Rounds the mouth where your fingers rest. A bigger radius is kinder on the skin and needs more body around the opening.",
@@ -113,8 +115,8 @@ CONTROLS = [
         "pocket_angle",
         "Pocket angle",
         "Grip",
-        -60,
-        60,
+        -90,
+        90,
         1,
         "°",
         "Turns the pocket on the face. Zero is level; positive tips its right end up, for a slanted or diagonal pocket.",
@@ -143,8 +145,8 @@ CONTROLS = [
         "width",
         "Width",
         "Shape",
-        50,
-        140,
+        40,
+        200,
         1,
         "mm",
         "Across the wall, before overall scale. Grows when the pocket or hardware needs room.",
@@ -153,8 +155,8 @@ CONTROLS = [
         "height",
         "Height",
         "Shape",
-        50,
-        140,
+        40,
+        200,
         1,
         "mm",
         "Up the wall, before overall scale. Grows when the pocket or hardware needs room.",
@@ -164,7 +166,7 @@ CONTROLS = [
         "Depth",
         "Shape",
         20,
-        100,
+        130,
         1,
         "mm",
         "Stand-off from the wall at the middle, before overall scale. Open to the wall, this is how deep the pocket runs; closed, it grows to keep a 6 mm floor behind the pocket.",
@@ -184,7 +186,7 @@ CONTROLS = [
         "Edge rounding",
         "Shape",
         2,
-        30,
+        40,
         0.5,
         "mm",
         "Radius of the rim.",
@@ -220,16 +222,6 @@ CONTROLS = [
         "Seeded wobble of the rim and crown for a less uniform body. Zero is symmetrical.",
     ),
     control(
-        "screw_count",
-        "Screw count",
-        "Mounting",
-        1,
-        3,
-        1,
-        "",
-        "Two screws sit beside the pocket and a third below it. Two or one suit smaller bodies.",
-    ),
-    control(
         "seat_depth",
         "Screw seat",
         "Mounting",
@@ -253,12 +245,16 @@ TOGGLES = [
     ),
 ]
 
+# Four screws, mirrored left to right and top to bottom, so a pocket mounts on
+# the same holes either way up.
+SCREWS = 4
+
 BASE = Parameters()
 # Open to the wall by default, and about 2.3 finger pads (46 mm) deep at
 # the mouth, where a crowned face sits lower than the depth slider; the
 # deep and slopey presets go further and less far. Openings are about 20 mm
-# a finger, and each body is sized to its opening and to screws either side
-# of it. The default and the three-finger pocket add a third centred below.
+# a finger, and each body is sized to its opening and to the four screws
+# around it.
 PRESETS = {
     "Two-finger pocket": BASE,
     "Mono": replace(
@@ -267,10 +263,9 @@ PRESETS = {
         opening_height=24,
         pocket_depth=46,
         incut=12,
-        width=79,
-        height=79,
+        width=83,
+        height=83,
         depth=54,
-        screw_count=2,
     ),
     "Three-finger pocket": replace(
         BASE,
@@ -278,8 +273,8 @@ PRESETS = {
         opening_height=30,
         pocket_depth=46,
         incut=14,
-        width=124,
-        height=102,
+        width=126,
+        height=104,
         depth=54,
     ),
     "Deep two-finger": replace(
@@ -289,7 +284,6 @@ PRESETS = {
         width=104,
         height=104,
         depth=68,
-        screw_count=2,
     ),
     # A shallow, wide scoop rather than a slot: a thin body, so the open
     # pocket is shallow, the floor rising out to the lip as far as the
@@ -302,10 +296,9 @@ PRESETS = {
         incut=-10,
         lip_radius=14,
         crown=30,
-        width=130,
-        height=106,
+        width=136,
+        height=112,
         depth=32,
-        screw_count=2,
     ),
     "Pocket rail": replace(
         BASE,
@@ -316,7 +309,6 @@ PRESETS = {
         opening_height=26,
         pocket_depth=46,
         incut=12,
-        screw_count=2,
     ),
 }
 
@@ -348,10 +340,12 @@ def parse_parameters(values):
         if not finite_number(value):
             raise ValueError(f"{key} must be a finite number.")
         data[key] = max(item["min"], min(item["max"], value))
-    for key in ("seed", "screw_count"):
-        if int(data[key]) != data[key]:
-            raise ValueError(f"{key} must be a whole number.")
-        data[key] = int(data[key])
+    if int(data["seed"]) != data["seed"]:
+        raise ValueError("seed must be a whole number.")
+    data["seed"] = int(data["seed"])
+    if not finite_number(data["screw_count"]):
+        raise ValueError("screw_count must be a finite number.")
+    data["screw_count"] = SCREWS
     data["head_diameter"] = max(
         data["head_diameter"], data["shank_diameter"] + hardware.HEAD_OVER_SHANK
     )

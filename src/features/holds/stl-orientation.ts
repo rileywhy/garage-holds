@@ -127,6 +127,18 @@ export function getStlViewFrame(geometry: BufferGeometry) {
   return { up, across, depth };
 }
 
+// The same mounting face, with the hold standing as its file has it: the
+// file's up stays up, or for one lying on its back the file's Y does. For
+// work measured on the wall, where a hold squared to its own shape would sit
+// askew.
+export function uprightFrame({ up }: { up: Vector3 }) {
+  const depth =
+    Math.abs(up.z) < 0.9 ? new Vector3(0, 0, 1) : new Vector3(0, 1, 0);
+  depth.addScaledVector(up, -depth.dot(up)).normalize();
+  const across = new Vector3().crossVectors(depth, up).normalize();
+  return { up, across, depth };
+}
+
 export function getStlViewDirection(
   frame: ReturnType<typeof getStlViewFrame>,
   view: StlView,

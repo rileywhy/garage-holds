@@ -4,6 +4,9 @@ import {
   MIN_HOLE_SEAT,
   customMountingOn,
   formatHoles,
+  freeSpot,
+  holeAxis,
+  mirrorHole,
   onBack,
   openings,
   parseHoles,
@@ -74,8 +77,10 @@ test("a link carries a dozen hand-placed holes", () => {
     Array.from({ length: 12 }, (_, i) => ({
       bolt: i % 2 === 0,
       x: -123.4 + i,
-      y: 56.7 - i,
+      y: -156.7 - i,
       seat: 12.5,
+      // As long as a hole's text gets.
+      ...(i % 2 && { angle: 32.5, lean: 292.5 }),
     })),
   );
   assert.equal(parseLinkValue(twelve, "", "custom_holes"), twelve);
@@ -161,4 +166,53 @@ test("a hole nudged within its own opening stays on the back", () => {
     { bolt: true, x: 0, y: 0, seat: 12 },
   ]);
   assert.ok(bolt[0].r > 5);
+});
+
+test("a screw's angle and lean ride along, and a straight hole stays as it was", () => {
+  const holes = parseHoles("s,1,2,8,30,90;s,1,2,8,20;b,0,0,12;s,3,4,5,0,90");
+  assert.deepEqual(holes, [
+    { bolt: false, x: 1, y: 2, seat: 8, angle: 30, lean: 90 },
+    { bolt: false, x: 1, y: 2, seat: 8, angle: 20, lean: 0 },
+    { bolt: true, x: 0, y: 0, seat: 12 },
+    { bolt: false, x: 3, y: 4, seat: 5 },
+  ]);
+  assert.equal(formatHoles(holes), "s,1,2,8,30,90;s,1,2,8,20;b,0,0,12;s,3,4,5");
+  // Down, right, up and left on the wall, and always out of it.
+  for (const [lean, x, y] of [
+    [0, 0, -0.5],
+    [90, 0.5, 0],
+    [180, 0, 0.5],
+    [270, -0.5, 0],
+  ]) {
+    const axis = holeAxis({ angle: 30, lean });
+    assert.ok(Math.abs(axis.x - x) < 1e-9 && Math.abs(axis.y - y) < 1e-9);
+    assert.ok(Math.abs(axis.z - Math.sqrt(0.75)) < 1e-9);
+  }
+  assert.deepEqual(holes.map(mirrorHole).map(mirrorHole), holes);
+});
+
+test("a new hole goes where the hold has the most room", () => {
+  // A 100 x 40 mm slab, seen as its back alone.
+  const preview = {
+    vertices: [
+      [-50, -20, 0],
+      [50, -20, 0],
+      [50, 20, 0],
+      [-50, 20, 0],
+    ],
+    faces: [
+      [0, 1, 2],
+      [0, 2, 3],
+    ],
+  };
+  const first = freeSpot(preview, []);
+  assert.ok(Math.abs(first.y) < 1 && onBack(preview, first.x, first.y));
+  const holes = [first];
+  for (let i = 0; i < 4; i++) {
+    const next = freeSpot(preview, holes);
+    assert.ok(onBack(preview, next.x, next.y));
+    for (const hole of holes)
+      assert.ok(Math.hypot(hole.x - next.x, hole.y - next.y) > 12);
+    holes.push(next);
+  }
 });

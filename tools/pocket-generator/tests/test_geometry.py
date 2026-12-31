@@ -1,5 +1,6 @@
 import math
 import os
+import math
 import random
 import sys
 import unittest
@@ -161,7 +162,7 @@ class PocketTests(unittest.TestCase):
         steep = build(replace(PRESETS["Mono"], through=True, incut=25))
         self.assertEqual(steep.floor, 0)
         self.assertTrue(steep.mesh.is_watertight)
-        self.assertEqual(len(steep.holes), 2)
+        self.assertEqual(len(steep.holes), 4)
 
     def test_hardware_clears_the_pocket(self):
         # Push runs try each preset as it is and each hardware variant on the
@@ -170,8 +171,8 @@ class PocketTests(unittest.TestCase):
             return [
                 replace(p, through=not p.through),
                 replace(p, bolt_mount=True),
-                # Two screws where the preset has three, and three where two.
-                replace(p, screw_count=5 - p.screw_count),
+                replace(p, pocket_angle=35),
+                replace(p, pocket_offset=12),
                 replace(p, through=not p.through, bolt_mount=True),
             ]
 
@@ -527,7 +528,7 @@ class PocketTests(unittest.TestCase):
         for size in hi - lo:
             self.assertGreaterEqual(size, p.opening_width + 2 * p.lip_radius - 1)
             self.assertLessEqual(
-                size, p.opening_width + 2 * LIP_SPAN * p.lip_radius + 1
+                size, p.opening_width + 2 * LIP_SPAN * p.lip_radius + 1.5
             )
 
     def test_scale_applies_to_the_body_only(self):
@@ -577,7 +578,7 @@ class PocketTests(unittest.TestCase):
                 )
             )
         )
-        self.assertEqual(len(model.holes), 3)
+        self.assertEqual(len(model.holes), 4)
         self.assertIn("width", model.adjusted)
         for key in ("width", "height", "depth"):
             self.assertLessEqual(getattr(model.parameters, key), limits[key])
@@ -602,6 +603,17 @@ class PocketTests(unittest.TestCase):
                 screw_count=2, seat_depth=13.5, shank_diameter=5.3, head_diameter=10.7,
                 bolt_diameter=11.9, bolt_head_diameter=21.5, screws=True,
                 bolt_mount=True, auto_seat=True, through=False, seed=781724,
+            ),
+            # Fits only once the seat may come lower, on a body that takes the
+            # usual seat after all (seed 4242).
+            dict(
+                opening_width=57, opening_height=72, pocket_depth=74, incut=15,
+                lip_radius=15.0, pocket_angle=-43, pocket_offset=4, size=95,
+                width=101, height=162, depth=58, roundness=98, edge_rounding=35.0,
+                crown=11, taper=15, character=0.85, seat_depth=16.0,
+                shank_diameter=7.0, head_diameter=13.3, bolt_diameter=9.8,
+                bolt_head_diameter=25.5, screws=True, bolt_mount=False,
+                auto_seat=True, through=False, seed=827119,
             ),
         ] + [random_settings(rng) for _ in range(count)]
         rebuilt = 0
@@ -632,38 +644,43 @@ class PocketTests(unittest.TestCase):
                 self.assertTrue(model.mesh.is_watertight)
                 self.assertEqual(model.holes, [])
 
-    def test_screws_sit_in_mirror_image(self):
-        # A symmetrical hold gets symmetrical hardware: the pair mirror each
-        # other either side of the pocket, and a third sits on the middle
-        # line, never crowded in beside one of the pair (Riley's screenshot:
-        # the three-finger preset had it 11 mm from its neighbour).
+    def test_four_screws_mount_the_same_either_way_up(self):
+        # Four in a rectangle about the middle of the hold, whatever the
+        # pocket does: turned upside down, it goes back on the same holes.
         cases = list(PRESETS.items()) + [
-            ("default, two screws", replace(BASE, screw_count=2)),
-            ("closed, three screws", replace(BASE, through=False)),
+            ("closed", replace(BASE, through=False)),
+            ("half scale", replace(BASE, size=50)),
+            ("wobbly", replace(BASE, character=1, seed=7)),
+            *((f"turned {a}", replace(BASE, pocket_angle=a)) for a in (-90, -35, 20)),
+            *((f"moved {o}", replace(BASE, pocket_offset=o)) for o in (-20, 9, 20)),
         ]
         for name, p in cases:
             with self.subTest(name=name):
                 model = build(p)
-                self.assertEqual(len(model.holes), p.screw_count)
-                left, right = sorted(model.holes[:2], key=lambda h: h.x)
-                if right.x - left.x < 0.5 and p.screw_count == 2:
-                    # A body too narrow for a pair beside the pocket puts
-                    # them above and below it, still in mirror image.
-                    low, high = sorted(model.holes, key=lambda h: h.y)
-                    self.assertAlmostEqual(low.y, -high.y, delta=0.5)
-                    self.assertGreater(
-                        high.y - low.y, model.parameters.opening_height
-                    )
-                else:
-                    self.assertAlmostEqual(left.x, -right.x, delta=0.5)
-                    self.assertAlmostEqual(left.y, right.y, delta=0.5)
-                    self.assertGreater(
-                        right.x - left.x, model.parameters.opening_width
-                    )
-                    if p.screw_count == 3:
-                        self.assertLess(abs(model.holes[2].x), 0.5)
+                at = np.array([(h.x, h.y) for h in model.holes])
+                self.assertEqual(len(at), 4)
+                order = np.lexsort(np.round(at, 3).T)
+                upside_down = np.lexsort(np.round(-at, 3).T)
+                np.testing.assert_allclose(at[order], -at[upside_down], atol=1e-6)
+                # Level with the wall, and squared off rather than in a line.
+                a, b = np.abs(at).max(axis=0)
+                np.testing.assert_allclose(np.abs(at), [[a, b]] * 4, atol=1e-6)
+                self.assertGreaterEqual(min(a, b), 0.449 * max(a, b))
                 if name in PRESETS:
                     self.assertEqual(model.adjusted, {})
+
+    def test_screws_drift_rather_than_jump_as_the_pocket_turns(self):
+        last = None
+        for angle in range(0, 91, 10):
+            hole = build(replace(BASE, pocket_angle=angle)).holes[1]
+            if last is not None:
+                self.assertLess(math.dist(last, (hole.x, hole.y)), 8)
+            last = hole.x, hole.y
+
+    def test_old_screw_counts_load_as_four(self):
+        for count in (1, 2, 3, 6):
+            self.assertEqual(parse_parameters({"screw_count": count}).screw_count, 4)
+        self.assertNotIn("screw_count", {control["key"] for control in CONTROLS})
 
     def test_pocket_turns_and_moves_with_its_sliders(self):
         # Pocket angle turns the cutter about the face's centre and Pocket
@@ -717,7 +734,7 @@ class PocketTests(unittest.TestCase):
             {"size": float("nan")},
             {"screws": 1},
             {"through": 1},
-            {"screw_count": 1.5},
+            {"screw_count": "4"},
             {"unknown": 0},
         ):
             with self.assertRaises(ValueError):

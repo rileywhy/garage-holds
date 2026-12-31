@@ -526,14 +526,20 @@ class Model:
                 {self.body.rounding: math.floor(self.cap * 10) / 10}
                 if self.cap < self.body.limits[self.body.rounding][1]
                 else {}
-            ),
+            )
+            | self.body.caps(self.parameters),
         )
+
+
+class TooNarrow(ValueError):
+    """The recesses are wider than the top of the pinch."""
 
 
 # What build needs of a pinch body: its settings parser, how it eases its
 # sides to stand on enough of a neck, its loft, where its screws aim, its
-# sliders' limits and the name of its rounding control. The Round Pinch Lab
-# (tools/round-pinch-generator) brings its own.
+# sliders' limits, the name of its rounding control, how tall it may grow
+# for its hardware and any further slider caps to report. The Round Pinch
+# Lab (tools/round-pinch-generator) brings its own.
 CLASSIC = SimpleNamespace(
     parse=parse_parameters,
     fit=fit_waist,
@@ -541,6 +547,8 @@ CLASSIC = SimpleNamespace(
     targets=screw_targets,
     limits=LIMITS,
     rounding="edge_radius",
+    tallest=LIMITS["height"][1],
+    caps=lambda p: {},
 )
 
 
@@ -558,20 +566,26 @@ def build(requested, quality="preview", body=CLASSIC):
         past = p.width * p.size / 100 - SCREW_SPAN
         count = 2 + max(0, math.ceil(past / SCREW_STEP))
         p = replace(p, screw_count=min(limits["screw_count"][1], count))
+    # The full count, and the last height it was tried at.
+    chosen, tried = p.screw_count, p.height
+    lofted = None
     holes = []
     # The body may grow for the hardware, but never past what the sliders
     # allow: the design carries the settings built, and a reopened design
     # is clamped to the sliders, so growth past them would export a
     # different hold from the one previewed (RIL-78).
     for _ in range(120):
-        solid, profile, region, widest, cap = loft(p, "preview")
+        # The count does not change the body: loft it once for each height.
+        if p.height != lofted:
+            solid, profile, region, widest, cap = loft(p, "preview")
+            lofted = p.height
         if not p.screws:
             break
         # A taller pinch has no wider top: a recess that cannot fit across
         # it never will.
         head = p.bolt_head_diameter if p.bolt_mount else p.head_diameter
         if widest < max(head + 3, p.shank_diameter + 4):
-            raise ValueError(
+            raise TooNarrow(
                 f"The {'bolt recess does' if p.bolt_mount else 'screw recesses do'} not fit across this pinch's top. Widen the span, lower the edge rounding, ease the undercut, or turn holes off."
             )
         depth = p.depth * p.size / 100
@@ -598,7 +612,7 @@ def build(requested, quality="preview", body=CLASSIC):
             if p.bolt_mount
             else screw_layout(p, proxy, target, targets=targets, floor=lowest)
         )
-        grown = replace(p, height=min(limits["height"][1], p.height + 4))
+        grown = replace(p, height=min(max(body.tallest, p.height), p.height + 4))
         # Screws belong in a line up the pinch. A layout that could only set
         # them side by side takes a taller pinch, as screws that do not fit
         # at all would, until the sliders run out; a count chosen from the
@@ -608,6 +622,14 @@ def build(requested, quality="preview", body=CLASSIC):
         # Even at the tallest, it gives up a screw before settling for a
         # crowded layout, so a reopened design, already that tall, chooses
         # the same count.
+        fits = holes and (not crowded or grown == p)
+        if fits and automatic and p.screw_count < chosen and p.height != tried:
+            # The body grew after giving up screws. At this height, count
+            # down from the full number again, as reopening the finished
+            # design does: it may have room for them now.
+            tried = p.height
+            p = replace(p, screw_count=chosen)
+            continue
         if holes and not crowded:
             p = replace(p, seat_depth=holes[0].seat)
             break

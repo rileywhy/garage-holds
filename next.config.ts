@@ -32,6 +32,7 @@ const config: NextConfig = {
       ]),
       ["custom_shape", process.env.CUSTOM_SHAPE_API_URL],
       ["jug_force", process.env.JUG_FORCE_API_URL],
+      ["drill", process.env.DRILL_API_URL],
     ].flatMap(([name, api]) =>
       api
         ? [

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { cache } from "react";
 import { HoldDetail } from "@/features/holds/hold-detail";
+import { MirroredProvider } from "@/features/holds/mirrored";
 import { designMetadata } from "@/features/holds/metadata";
 import {
   getHold,
@@ -31,12 +32,14 @@ export default async function HoldPage({ params }: Props) {
     user ? listSavedIds() : Promise.resolve<string[]>([]),
   ]);
   return (
-    <HoldDetail
-      hold={hold}
-      reviews={reviews}
-      saved={savedIds.includes(hold.id)}
-      signedIn={user !== null}
-      viewerId={user?.id ?? null}
-    />
+    <MirroredProvider key={hold.id}>
+      <HoldDetail
+        hold={hold}
+        reviews={reviews}
+        saved={savedIds.includes(hold.id)}
+        signedIn={user !== null}
+        viewerId={user?.id ?? null}
+      />
+    </MirroredProvider>
   );
 }

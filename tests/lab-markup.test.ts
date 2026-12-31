@@ -45,8 +45,10 @@ test("every lab renders its first markup with its own labels, tabs and views", (
     // Nothing to save or export until the generator has answered.
     assert.match(html, /disabled="">Save settings/);
     assert.match(html, /class="button button-dark" type="button" disabled=""/);
-    // The board's angle only shows with the board view.
-    assert.doesNotMatch(html, /Board angle/);
+    // The board's angle only shows with the board view, which is where the
+    // Crack Lab opens: the angle turns its locks.
+    assert.equal(/Board angle/.test(html), kind === "crack", kind);
+    assert.equal(/>Vertical</.test(html), kind === "crack", kind);
   }
 });
 

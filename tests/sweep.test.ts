@@ -4,6 +4,7 @@ import {
   ABANDONED_AFTER_MS,
   isAbandonedDraft,
   MAX_MODEL_PREVIEWS_PER_SWEEP,
+  REMAKE_3MF_PREVIEWS_BEFORE,
   nightlyBatch,
   orphanedObjects,
   sweep,
@@ -208,6 +209,57 @@ test("a big STL or any 3MF with no preview copy gets one from the sweep, and a f
   } finally {
     console.error = quiet;
   }
+});
+
+test("a 3MF's preview from before parts that do not print were left out is made again", async () => {
+  const before = new Date(REMAKE_3MF_PREVIEWS_BEFORE.getTime() - 1);
+  const copies = {
+    "old.3mf": before,
+    "new.3mf": REMAKE_3MF_PREVIEWS_BEFORE,
+    "old.stl": before,
+  };
+  const previewOf = (key: string) =>
+    key.replace(/\.(stl|3mf)$/, "-preview.stl");
+  const admin = fakeAdmin({
+    designs: [],
+    phone_sessions: [],
+    design_files: Object.keys(copies).map((name) => ({
+      id: name,
+      object_key: `designs/${name}/${name}`,
+      kind: "model",
+      extension: name.slice(-3),
+      status: "ready",
+      name,
+      bytes: 30 * 1024 * 1024,
+      preview_object_key: previewOf(`designs/${name}/${name}`),
+    })),
+    phone_photos: [],
+  });
+  const asked: string[] = [];
+  const deleted: string[] = [];
+  const store = {
+    listObjects: async (prefix: string) =>
+      prefix === OBJECT_KEY_PREFIX
+        ? Object.entries(copies).flatMap(([name, lastModified]) => {
+            const key = `designs/${name}/${name}`;
+            return [
+              { key, lastModified: before },
+              { key: previewOf(key), lastModified },
+            ];
+          })
+        : [],
+    deleteObject: async (key: string) => {
+      deleted.push(key);
+    },
+    createPhotoSizes: async () => null,
+    createModelPreview: async (file: { object_key: string }) => {
+      asked.push(file.object_key);
+      return previewOf(file.object_key);
+    },
+  };
+  await sweep(admin, store, { now: new Date("2027-01-15T04:00:00Z") });
+  assert.deepEqual(asked, ["designs/old.3mf/old.3mf"]);
+  assert.deepEqual(deleted, []);
 });
 
 test("one sweep makes only a few preview copies; the rest wait a night", async () => {

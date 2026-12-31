@@ -104,6 +104,34 @@ class Hole:
     head: float
     seat: float
     bolt: bool
+    # A screw placed by hand may lean (tools/custom_mounting.py): angle is
+    # its tilt off straight out from the wall, lean the way its head tips on
+    # the wall (0 down, 90 right, 180 up, 270 left), both in degrees. The
+    # hole still starts at (x, y) on the wall, and seat is measured along
+    # the screw. Every fitted hole is straight.
+    angle: float = 0.0
+    lean: float = 0.0
+
+
+def hole_axis(hole: Hole) -> np.ndarray:
+    """The unit vector from where a hole meets the wall out toward its head."""
+    a, l = np.radians(hole.angle), np.radians(hole.lean)
+    return np.array([np.sin(a) * np.sin(l), -np.sin(a) * np.cos(l), np.cos(a)])
+
+
+def _onto(axis: np.ndarray, x: float, y: float) -> np.ndarray:
+    """A 3 x 4 transform turning +Z onto axis, then moving the origin to
+    (x, y, 0) on the wall."""
+    z = np.array([0.0, 0.0, 1.0])
+    k = np.cross(z, axis)
+    s, c = np.linalg.norm(k), float(axis[2])
+    if s < 1e-12:
+        r = np.eye(3)
+    else:
+        k = k / s
+        kx = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+        r = np.eye(3) + s * kx + (1 - c) * kx @ kx
+    return np.hstack((r, np.array([[x], [y], [0.0]])))
 
 
 def _inside(points: np.ndarray, contours) -> np.ndarray:
@@ -151,6 +179,7 @@ def _room(
     *,
     above_head=2.0,
     check_mid_shank=True,
+    sections=None,
 ):
     cone = 0 if bolt else (head - shank) / 2
     # One clearance for the shank and head alike, or a (shank, head) pair.
@@ -166,14 +195,29 @@ def _room(
     if check_mid_shank:
         checks.append((seat / 2, shank_inset))
     checks.extend(((seat + 0.5, head_inset), (seat + cone + above_head, head_inset)))
+    # A search tries many seats on one solid, and they share slices: a
+    # caller keeps them in sections, a dict used with that solid only.
+    if sections is None:
+        sections = {}
     region = None
     for z, margin in checks:
-        section = solid.slice(z).offset(-margin, manifold.JoinType.Round, 2, 32)
+        z = float(z)
+        section = sections.get((z, margin))
+        if section is None:
+            whole = sections.get(z)
+            if whole is None:
+                whole = sections[z] = solid.slice(z)
+            section = whole.offset(-margin, manifold.JoinType.Round, 2, 32)
+            sections[(z, margin)] = section
         region = section if region is None else region ^ section
+        if region.is_empty():
+            return []
     return region.to_polygons()
 
 
-def screw_room(p, solid, seat, *, edge_clearance=None, shallow_row=False):
+def screw_room(
+    p, solid, seat, *, edge_clearance=None, shallow_row=False, sections=None
+):
     # Crimp and jug rows have historically sampled just above the mouth
     # of the recess, so shallow rails can still mount at their usable seat.
     return _room(
@@ -185,6 +229,7 @@ def screw_room(p, solid, seat, *, edge_clearance=None, shallow_row=False):
         edge_clearance,
         above_head=0.5 if shallow_row else 2.0,
         check_mid_shank=not shallow_row or edge_clearance is not None,
+        sections=sections,
     )
 
 
@@ -264,24 +309,31 @@ def fit_bolt_and_screw(
     xx, yy = np.meshgrid(xs, np.linspace(lo[1], hi[1], 45))
     points = np.column_stack((xx.ravel(), yy.ravel()))
     points = np.vstack((points, bolt_target[None, :]))
-    on_line = np.abs(points[:, 0] - bolt_target[0]) < 1e-6
+    line = points[np.abs(points[:, 0] - bolt_target[0]) < 1e-6]
+    sections = {}
     requested_seat = target
     if layout_target is not None:
         target = layout_target
     seats = np.arange(max(floor, min(target, hi[2] - 3)), floor - 0.1, -0.5)
     for seat in seats:
-        fits = _inside(
-            points,
-            _room(
-                solid,
-                p.bolt_diameter,
-                p.bolt_head_diameter,
-                seat,
-                True,
-                edge_clearance,
-            ),
-        )
-        bolts = points[fits & on_line]
+        # The bolt is the harder one to place: without a spot for it on its
+        # line, this seat needs no look at the screw.
+        bolts = line[
+            _inside(
+                line,
+                _room(
+                    solid,
+                    p.bolt_diameter,
+                    p.bolt_head_diameter,
+                    seat,
+                    True,
+                    edge_clearance,
+                    sections=sections,
+                ),
+            )
+        ]
+        if not len(bolts):
+            continue
         screws = points[
             _inside(
                 points,
@@ -292,10 +344,11 @@ def fit_bolt_and_screw(
                     seat,
                     False,
                     edge_clearance,
+                    sections=sections,
                 ),
             )
         ]
-        if not len(bolts) or not len(screws):
+        if not len(screws):
             continue
         # Up or down the line, nearest the centre.
         order = np.argsort(np.abs(bolts[:, 1] - bolt_target[1]))
@@ -374,10 +427,19 @@ def screw_layout(p, solid, target, targets=None, *, floor):
         )
         if p.screw_count == 3:
             targets.append((0, lo[1] * 0.55))
+    sections = {}
     for seat in np.arange(max(floor, target), floor - 0.1, -0.5):
         eligible = points[
             _inside(
-                points, _room(solid, p.shank_diameter, p.head_diameter, seat, False)
+                points,
+                _room(
+                    solid,
+                    p.shank_diameter,
+                    p.head_diameter,
+                    seat,
+                    False,
+                    sections=sections,
+                ),
             )
         ]
         if not len(eligible):
@@ -444,6 +506,9 @@ def _highest_enclosed_seat(
 
 def drill(solid, holes, top, *, segments=64):
     for hole in holes:
+        if hole.angle:
+            solid -= _angled_cutter(solid, hole, segments)
+            continue
         shank = manifold.Manifold.cylinder(
             hole.seat + 1, hole.shank / 2, circular_segments=segments
         ).translate((hole.x, hole.y, -1))
@@ -458,3 +523,55 @@ def drill(solid, holes, top, *, segments=64):
         ).translate((hole.x, hole.y, hole.seat + cone_height))
         solid -= cutter
     return solid
+
+
+def _angled_cutter(solid, hole: Hole, segments: int):
+    """A leaning screw's shank, countersink and head pocket, built along
+    its own axis: the shank from the wall to the seat, measured along the
+    screw, then the cone, then the head pocket on out until it leaves the
+    hold, the way a driver comes in."""
+    lo, hi = np.array(solid.bounding_box()).reshape(2, 3)
+    reach = float(np.linalg.norm(hi - lo)) + hole.seat + 2
+    cone = (hole.head - hole.shank) / 2
+    # Its lower end is square to the screw, so it starts far enough back for
+    # all of that end to be behind the wall, or a sliver of the hold would be
+    # left across the hole.
+    behind = 1 + hole.shank / 2 * float(np.tan(np.radians(hole.angle)))
+    cutter = _turned(
+        [
+            (hole.shank / 2, -behind),
+            (hole.shank / 2, hole.seat),
+            (hole.head / 2, hole.seat + cone),
+            (hole.head / 2, hole.seat + cone + reach),
+        ],
+        segments,
+    )
+    return cutter.transform(_onto(hole_axis(hole), hole.x, hole.y))
+
+
+def _turned(profile, segments: int) -> manifold.Manifold:
+    """The solid a profile of (radius, height) points, lowest first, sweeps
+    round the Z axis. One solid from the start: cylinders joined end to end
+    and then turned part by a rounding error where they met, and left slivers
+    round every seat."""
+    turns = 2 * np.pi * np.arange(segments) / segments
+    rings = [
+        np.column_stack((r * np.cos(turns), r * np.sin(turns), np.full(segments, z)))
+        for r, z in profile
+    ]
+    ends = [(0, 0, profile[0][1]), (0, 0, profile[-1][1])]
+    last = segments * (len(profile) - 1)
+    foot = segments * len(profile)
+    faces = []
+    for i in range(segments):
+        j = (i + 1) % segments
+        for ring in range(0, last, segments):
+            a, b, c, d = ring + i, ring + j, ring + segments + j, ring + segments + i
+            faces += [(a, b, c), (a, c, d)]
+        faces += [(foot, j, i), (foot + 1, last + i, last + j)]
+    return manifold.Manifold(
+        manifold.Mesh(
+            vert_properties=np.vstack((*rings, ends)).astype(np.float32),
+            tri_verts=np.array(faces, dtype=np.uint32),
+        )
+    )

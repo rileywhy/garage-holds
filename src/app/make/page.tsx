@@ -20,7 +20,7 @@ export default function HoldLabsPage() {
       </div>
       <p>
         <Link href="/make/texture" className="button button-outline">
-          Open Texture Lab
+          Drill or texture any STL
         </Link>{" "}
         <Link href="/orca-textures" className="button button-outline">
           OrcaSlicer texture guide

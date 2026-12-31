@@ -1,3 +1,5 @@
+import { GENERATOR_LABS } from "@/features/labs/labs";
+
 // Shareable lab links. The settings that differ from the generator's
 // defaults ride in the query string, readable and editable by hand:
 //
@@ -47,7 +49,7 @@ export function parseLinkValue(
     return raw.trim() !== "" && Number.isFinite(value) ? value : null;
   }
   // Text is a short name, except a dozen hand-placed holes (custom_holes).
-  return raw.length <= (key === "custom_holes" ? 400 : 40) ? raw : null;
+  return raw.length <= (key === "custom_holes" ? 480 : 40) ? raw : null;
 }
 
 export function formatLinkValue(value: LinkValue): string {
@@ -100,13 +102,33 @@ export function readLink(
   return found ? { parameters, preset } : null;
 }
 
-// The query for the current settings: empty when they are the defaults, a
-// preset name when they match one exactly, otherwise only the changed keys
-// in the schema's own order.
+// The shape a lab opens on, and its name in the starting-point menu. The
+// defaults are what links and saved presets are written against, so they
+// never change; a lab that wants a better first shape names a preset in its
+// schema's start instead. Without one it opens on its defaults.
+export function openingShape(schema: {
+  defaults: LinkParameters;
+  presets: Record<string, LinkParameters>;
+  start?: string;
+}): { name: string | null; parameters: LinkParameters } {
+  const { defaults, presets, start } = schema;
+  if (start !== undefined && presets[start])
+    return { name: start, parameters: { ...defaults, ...presets[start] } };
+  return {
+    name: Object.keys(presets)[0] ?? null,
+    parameters: { ...defaults },
+  };
+}
+
+// The query for the current settings: empty when they are the shape the lab
+// opens on, a preset name when they match one exactly, otherwise only the
+// keys that differ from the defaults, in the schema's own order. A saved
+// preset is written without presets or opening, so it names neither.
 export function linkSearch(
   parameters: LinkParameters,
   defaults: LinkParameters,
   presets: Record<string, LinkParameters> = {},
+  opening: LinkParameters = defaults,
 ): string {
   const derived = new Set(
     Object.entries(DERIVED)
@@ -118,7 +140,7 @@ export function linkSearch(
     keys.every((key) =>
       same(parameters[key] ?? defaults[key], target[key] ?? defaults[key]),
     );
-  if (matches(defaults)) return "";
+  if (matches(opening)) return "";
   for (const [name, preset] of Object.entries(presets))
     if (matches(preset))
       return `?${new URLSearchParams({ [PRESET_KEY]: name })}`;
@@ -128,14 +150,26 @@ export function linkSearch(
     if (value !== undefined && !same(value, defaults[key]))
       query.set(key, formatLinkValue(value));
   }
+  // The defaults themselves, in a lab that opens on something else and has
+  // no preset for them: one key says so, where an empty query would not.
+  if (!query.size && keys.length && opening !== defaults)
+    query.set(keys[0], formatLinkValue(defaults[keys[0]]));
   const text = query.toString();
   return text ? `?${text}` : "";
 }
 
-// The bare pinch route opens Round Pinch. A link to the classic generator
-// needs a query even when the person saved its exact defaults.
+// A saved shape's link. One saved at its lab's exact defaults has an empty
+// query, but the bare page may open on something else: Round Pinch for the
+// classic pinch, a preset for a lab whose schema has a start. One setting at
+// its default says which was meant; size is 100 in every generator's
+// defaults, and those never change (openingShape).
 export function labSettingsHref(pathname: string, search: string) {
-  return pathname + (search || (pathname === "/make/pinch" ? "?legacy=1" : ""));
+  if (search) return pathname + search;
+  if (pathname === "/make/pinch") return `${pathname}?legacy=1`;
+  const generated = GENERATOR_LABS.some(
+    ({ slug }) => pathname === `/make/${slug}`,
+  );
+  return generated ? `${pathname}?size=100` : pathname;
 }
 
 // Match only keys the classic generator reads. Referral parameters and
@@ -171,6 +205,7 @@ const CLASSIC_PINCH_SETTINGS = new Set([
   "bolt_diameter",
   "bolt_head_diameter",
   "custom_holes",
+  "mirror",
 ]);
 
 export function hasPinchSettings(keys: Iterable<string>) {
